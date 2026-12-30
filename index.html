@@ -7,12 +7,25 @@
   </head>
   <body>
     <canvas id="falcon-canvas" aria-label="Falcon 3D viewport"></canvas>
+
     <div id="hud" aria-live="polite">
-      <div class="hud-badge">
-        <span class="hud-title">FALCON</span>
-        <span id="hud-stats" class="hud-stats">60 FPS · 60 Hz sim</span>
+      <div class="hud-row">
+        <div class="hud-badge">
+          <span class="hud-title">FALCON</span>
+          <span id="hud-stats" class="hud-stats">60 FPS · 60 Hz sim</span>
+        </div>
+        <div class="hud-badge">
+          <span id="hud-device" class="hud-device">Keyboard &amp; Mouse</span>
+        </div>
       </div>
+      <div id="hud-axes" class="hud-axes">MOVE (0.00, 0.00) · LOOK (0.00, 0.00)</div>
     </div>
+
+    <div id="hud-bottom">
+      <div id="hud-hint" class="hud-hint">Click viewport to lock mouse · or press any controller button</div>
+      <div id="hud-actions" class="hud-actions"></div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
