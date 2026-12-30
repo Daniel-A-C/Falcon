@@ -1,0 +1,431 @@
+import * as THREE from 'three';
+import {
+  type BoxCollider,
+  type CapsuleResult,
+  type Collider,
+  type ColliderFlagMask,
+  ColliderFlags,
+  type RaycastHit,
+  type TriangleCollider,
+  closestPointOnTriangle,
+  intersectRayAABB,
+  intersectRayTriangle,
+} from './Collider';
+
+export type RampDirection = '+x' | '-x' | '+z' | '-z';
+
+/**
+ * Custom lightweight 3D collision & spatial query world.
+ * Uses a 2D XZ spatial hash grid for fast, zero-dependency static geometry queries
+ * (boxes + triangles/ramps), capsule depenetration, and raycasts.
+ */
+export class CollisionWorld {
+  private readonly cellSize: number;
+  private readonly grid = new Map<string, Collider[]>();
+  private readonly colliders: Collider[] = [];
+  private nextId = 1;
+
+  // Scratch state for zero-GC hot paths
+  private readonly visited = new Set<number>();
+  private readonly candidates: Collider[] = [];
+  private readonly _p0 = new THREE.Vector3();
+  private readonly _p1 = new THREE.Vector3();
+  private readonly _pMid = new THREE.Vector3();
+  private readonly _closest = new THREE.Vector3();
+  private readonly _delta = new THREE.Vector3();
+  private readonly _normal = new THREE.Vector3();
+  private readonly _rayEnd = new THREE.Vector3();
+  private readonly _min = new THREE.Vector3();
+  private readonly _max = new THREE.Vector3();
+
+  /** Minimum normal.y to classify a surface as walkable/skatable ground (~51 deg). */
+  public readonly groundNormalMinY = 0.62;
+
+  constructor(cellSize = 16) {
+    this.cellSize = cellSize;
+  }
+
+  public addBox(
+    min: THREE.Vector3,
+    max: THREE.Vector3,
+    flags: ColliderFlagMask = ColliderFlags.SOLID,
+  ): BoxCollider {
+    const collider: BoxCollider = {
+      kind: 'box',
+      id: this.nextId++,
+      flags,
+      min: min.clone(),
+      max: max.clone(),
+    };
+    this.insertCollider(collider);
+    return collider;
+  }
+
+  public addBoxCenterSize(
+    center: THREE.Vector3,
+    size: THREE.Vector3,
+    flags: ColliderFlagMask = ColliderFlags.SOLID,
+  ): BoxCollider {
+    const half = size.clone().multiplyScalar(0.5);
+    return this.addBox(center.clone().sub(half), center.clone().add(half), flags);
+  }
+
+  public addTriangle(
+    a: THREE.Vector3,
+    b: THREE.Vector3,
+    c: THREE.Vector3,
+    flags: ColliderFlagMask = ColliderFlags.SOLID,
+  ): TriangleCollider {
+    const ab = new THREE.Vector3().subVectors(b, a);
+    const ac = new THREE.Vector3().subVectors(c, a);
+    const normal = new THREE.Vector3().crossVectors(ab, ac).normalize();
+
+    const min = new THREE.Vector3(
+      Math.min(a.x, b.x, c.x),
+      Math.min(a.y, b.y, c.y),
+      Math.min(a.z, b.z, c.z),
+    );
+    const max = new THREE.Vector3(
+      Math.max(a.x, b.x, c.x),
+      Math.max(a.y, b.y, c.y),
+      Math.max(a.z, b.z, c.z),
+    );
+
+    const collider: TriangleCollider = {
+      kind: 'triangle',
+      id: this.nextId++,
+      flags,
+      a: a.clone(),
+      b: b.clone(),
+      c: c.clone(),
+      normal,
+      min,
+      max,
+    };
+    this.insertCollider(collider);
+    return collider;
+  }
+
+  /**
+   * Adds a solid wedge/ramp collider whose sloped face rises toward `riseDir`.
+   * Emits exact sloped top triangles plus back/side walls so both skating and
+   * side collisions are watertight.
+   */
+  public addRamp(
+    baseCenter: THREE.Vector3,
+    width: number,
+    height: number,
+    length: number,
+    riseDir: RampDirection,
+    flags: ColliderFlagMask = ColliderFlags.SOLID | ColliderFlags.SKATABLE,
+  ): void {
+    const hw = width * 0.5;
+    const hl = length * 0.5;
+    const y0 = baseCenter.y;
+    const y1 = baseCenter.y + height;
+
+    // Build in local space where ramp rises toward -Z, then rotate by riseDir
+    let rotY = 0;
+    if (riseDir === '+z') rotY = Math.PI;
+    else if (riseDir === '+x') rotY = -Math.PI / 2;
+    else if (riseDir === '-x') rotY = Math.PI / 2;
+
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    const toWorld = (lx: number, ly: number, lz: number): THREE.Vector3 =>
+      new THREE.Vector3(
+        baseCenter.x + lx * cos + lz * sin,
+        ly,
+        baseCenter.z - lx * sin + lz * cos,
+      );
+
+    // Low edge at +hl, high edge at -hl
+    const fl = toWorld(-hw, y0, hl);
+    const fr = toWorld(hw, y0, hl);
+    const bl = toWorld(-hw, y0, -hl);
+    const br = toWorld(hw, y0, -hl);
+    const tl = toWorld(-hw, y1, -hl);
+    const tr = toWorld(hw, y1, -hl);
+
+    // Sloped deck (normals pointing upward/outward)
+    this.addTriangle(fl, fr, tr, flags);
+    this.addTriangle(fl, tr, tl, flags);
+
+    // Back vertical face
+    this.addTriangle(br, bl, tl, flags);
+    this.addTriangle(br, tl, tr, flags);
+
+    // Left and right triangular side walls
+    this.addTriangle(bl, fl, tl, flags);
+    this.addTriangle(fr, br, tr, flags);
+  }
+
+  public getAllColliders(): readonly Collider[] {
+    return this.colliders;
+  }
+
+  /**
+   * Queries all colliders overlapping the given AABB that match `mask`.
+   */
+  public queryAABB(
+    min: THREE.Vector3,
+    max: THREE.Vector3,
+    mask: ColliderFlagMask = ColliderFlags.SOLID,
+    out: Collider[] = [],
+  ): Collider[] {
+    out.length = 0;
+    this.gatherCandidates(min, max, mask, ColliderFlags.NONE, out);
+    return out;
+  }
+
+  /**
+   * Resolves a vertical capsule (defined by center, radius, and segment halfHeight)
+   * against all matching colliders using iterative sphere-sweep depenetration.
+   */
+  public resolveCapsule(
+    center: THREE.Vector3,
+    radius: number,
+    halfHeight: number,
+    out: CapsuleResult,
+    mask: ColliderFlagMask = ColliderFlags.SOLID,
+  ): CapsuleResult {
+    out.position.copy(center);
+    out.grounded = false;
+    out.groundNormal.set(0, 1, 0);
+    out.wallHit = false;
+    out.wallNormal.set(0, 0, 0);
+    out.ceilingHit = false;
+    out.hitCount = 0;
+
+    const pad = radius + 0.15;
+    this._min.set(
+      center.x - pad,
+      center.y - halfHeight - pad,
+      center.z - pad,
+    );
+    this._max.set(
+      center.x + pad,
+      center.y + halfHeight + pad,
+      center.z + pad,
+    );
+
+    this.gatherCandidates(
+      this._min,
+      this._max,
+      mask,
+      ColliderFlags.NONE,
+      this.candidates,
+    );
+    if (this.candidates.length === 0) {
+      return out;
+    }
+
+    const iterations = 4;
+    const samplePoints = [this._p0, this._pMid, this._p1];
+
+    for (let iter = 0; iter < iterations; iter++) {
+      let movedThisIter = false;
+
+      this._p0.set(out.position.x, out.position.y - halfHeight, out.position.z);
+      this._pMid.copy(out.position);
+      this._p1.set(out.position.x, out.position.y + halfHeight, out.position.z);
+
+      for (let i = 0; i < this.candidates.length; i++) {
+        const col = this.candidates[i];
+
+        for (let s = 0; s < samplePoints.length; s++) {
+          const sp = samplePoints[s];
+
+          if (col.kind === 'box') {
+            this._closest.set(
+              Math.max(col.min.x, Math.min(sp.x, col.max.x)),
+              Math.max(col.min.y, Math.min(sp.y, col.max.y)),
+              Math.max(col.min.z, Math.min(sp.z, col.max.z)),
+            );
+          } else {
+            closestPointOnTriangle(sp, col.a, col.b, col.c, this._closest);
+          }
+
+          this._delta.subVectors(sp, this._closest);
+          const distSq = this._delta.lengthSq();
+
+          if (distSq >= radius * radius) continue;
+
+          let penetration = 0;
+          if (distSq > 1e-10) {
+            const dist = Math.sqrt(distSq);
+            this._normal.copy(this._delta).divideScalar(dist);
+            penetration = radius - dist;
+          } else if (col.kind === 'triangle') {
+            this._normal.copy(col.normal);
+            penetration = radius;
+          } else {
+            // Sphere center inside AABB: push out along shallowest axis
+            const dxMin = Math.abs(sp.x - col.min.x);
+            const dxMax = Math.abs(col.max.x - sp.x);
+            const dyMin = Math.abs(sp.y - col.min.y);
+            const dyMax = Math.abs(col.max.y - sp.y);
+            const dzMin = Math.abs(sp.z - col.min.z);
+            const dzMax = Math.abs(col.max.z - sp.z);
+            const minPen = Math.min(dxMin, dxMax, dyMin, dyMax, dzMin, dzMax);
+
+            if (minPen === dyMax) this._normal.set(0, 1, 0);
+            else if (minPen === dyMin) this._normal.set(0, -1, 0);
+            else if (minPen === dxMin) this._normal.set(-1, 0, 0);
+            else if (minPen === dxMax) this._normal.set(1, 0, 0);
+            else if (minPen === dzMin) this._normal.set(0, 0, -1);
+            else this._normal.set(0, 0, 1);
+
+            penetration = radius + minPen;
+          }
+
+          // For triangles, prevent pushing through the back-face of thin ramps
+          if (col.kind === 'triangle' && this._normal.dot(col.normal) < 0) {
+            continue;
+          }
+
+          out.position.addScaledVector(this._normal, penetration);
+          sp.addScaledVector(this._normal, penetration);
+          out.hitCount += 1;
+          movedThisIter = true;
+
+          if (this._normal.y >= this.groundNormalMinY) {
+            if (!out.grounded || this._normal.y > out.groundNormal.y) {
+              out.grounded = true;
+              out.groundNormal.copy(this._normal);
+            }
+          } else if (this._normal.y <= -0.65) {
+            out.ceilingHit = true;
+          } else {
+            out.wallHit = true;
+            out.wallNormal.copy(this._normal);
+          }
+        }
+      }
+
+      if (!movedThisIter) break;
+    }
+
+    return out;
+  }
+
+  /**
+   * Raycast against static world colliders. `dir` must be normalized.
+   */
+  public raycast(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDistance: number,
+    out: RaycastHit,
+    mask: ColliderFlagMask = ColliderFlags.SOLID,
+    excludeMask: ColliderFlagMask = ColliderFlags.NONE,
+  ): boolean {
+    out.hit = false;
+    out.distance = maxDistance;
+    out.colliderId = -1;
+    out.flags = ColliderFlags.NONE;
+
+    this._rayEnd.copy(origin).addScaledVector(dir, maxDistance);
+    this._min.set(
+      Math.min(origin.x, this._rayEnd.x),
+      Math.min(origin.y, this._rayEnd.y),
+      Math.min(origin.z, this._rayEnd.z),
+    );
+    this._max.set(
+      Math.max(origin.x, this._rayEnd.x),
+      Math.max(origin.y, this._rayEnd.y),
+      Math.max(origin.z, this._rayEnd.z),
+    );
+
+    this.gatherCandidates(this._min, this._max, mask, excludeMask, this.candidates);
+
+    for (let i = 0; i < this.candidates.length; i++) {
+      const col = this.candidates[i];
+      let t = -1;
+
+      if (col.kind === 'box') {
+        t = intersectRayAABB(origin, dir, col.min, col.max, out.distance, this._normal);
+      } else {
+        t = intersectRayTriangle(origin, dir, col.a, col.b, col.c, out.distance);
+        if (t >= 0) {
+          this._normal.copy(col.normal);
+          if (this._normal.dot(dir) > 0) {
+            this._normal.negate();
+          }
+        }
+      }
+
+      if (t >= 0 && t < out.distance) {
+        out.hit = true;
+        out.distance = t;
+        out.point.copy(origin).addScaledVector(dir, t);
+        out.normal.copy(this._normal);
+        out.colliderId = col.id;
+        out.flags = col.flags;
+      }
+    }
+
+    return out.hit;
+  }
+
+  private insertCollider(collider: Collider): void {
+    this.colliders.push(collider);
+    const minCX = Math.floor(collider.min.x / this.cellSize);
+    const maxCX = Math.floor(collider.max.x / this.cellSize);
+    const minCZ = Math.floor(collider.min.z / this.cellSize);
+    const maxCZ = Math.floor(collider.max.z / this.cellSize);
+
+    for (let cx = minCX; cx <= maxCX; cx++) {
+      for (let cz = minCZ; cz <= maxCZ; cz++) {
+        const key = `${cx},${cz}`;
+        let cell = this.grid.get(key);
+        if (!cell) {
+          cell = [];
+          this.grid.set(key, cell);
+        }
+        cell.push(collider);
+      }
+    }
+  }
+
+  private gatherCandidates(
+    min: THREE.Vector3,
+    max: THREE.Vector3,
+    mask: ColliderFlagMask,
+    excludeMask: ColliderFlagMask,
+    out: Collider[],
+  ): void {
+    out.length = 0;
+    this.visited.clear();
+
+    const minCX = Math.floor(min.x / this.cellSize);
+    const maxCX = Math.floor(max.x / this.cellSize);
+    const minCZ = Math.floor(min.z / this.cellSize);
+    const maxCZ = Math.floor(max.z / this.cellSize);
+
+    for (let cx = minCX; cx <= maxCX; cx++) {
+      for (let cz = minCZ; cz <= maxCZ; cz++) {
+        const cell = this.grid.get(`${cx},${cz}`);
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) {
+          const col = cell[i];
+          if (this.visited.has(col.id)) continue;
+          if ((col.flags & mask) === 0) continue;
+          if (excludeMask !== 0 && (col.flags & excludeMask) !== 0) continue;
+          if (
+            col.max.x < min.x ||
+            col.min.x > max.x ||
+            col.max.y < min.y ||
+            col.min.y > max.y ||
+            col.max.z < min.z ||
+            col.min.z > max.z
+          ) {
+            continue;
+          }
+          this.visited.add(col.id);
+          out.push(col);
+        }
+      }
+    }
+  }
+}
