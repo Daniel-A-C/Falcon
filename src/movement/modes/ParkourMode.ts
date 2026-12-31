@@ -5,6 +5,13 @@ import {
   createRaycastHit,
 } from '../../physics/Collider';
 import type { ParkourInteractable } from '../../physics/CollisionWorld';
+import {
+  applyWorldBoundsAndContacts,
+  clampMinVelUp,
+  getGravityUp,
+  getTangentVelocity,
+  getVelUp,
+} from '../GravityFrame';
 import type { ModeContext, MovementMode } from '../MovementMode';
 
 // Zero-GC scratch vectors
@@ -18,7 +25,7 @@ const _prevPos = new THREE.Vector3();
 const _rayOrigin = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
 const _wallRight = new THREE.Vector3();
-const _upAxis = new THREE.Vector3(0, 1, 0);
+const _gravUp = new THREE.Vector3(0, 1, 0);
 const _ropeOffset = new THREE.Vector3();
 const _capsuleRes = createCapsuleResult();
 const _frontHit = createRaycastHit();
@@ -174,9 +181,10 @@ export class ParkourMode implements MovementMode {
       ctx.audio?.playWhoosh(0.8);
     }
 
-    // 3. Camera-relative wish direction
-    camera.getForwardXZ(_camForward);
-    camera.getRightXZ(_camRight);
+    // 3. Camera-relative wish direction in current 3D gravity plane!
+    getGravityUp(state, _gravUp);
+    camera.getForwardInGravityPlane(_camForward);
+    camera.getRightInGravityPlane(_camRight);
     _wishDir
       .set(0, 0, 0)
       .addScaledVector(_camForward, input.moveY)
@@ -313,10 +321,7 @@ export class ParkourMode implements MovementMode {
             this.sliding = false;
           }
           const jumpSpeed = wasSliding ? 13.8 : 14.5;
-          state.velocity.addScaledVector(state.gravityDir, -jumpSpeed);
-          if (state.gravityDir.y < -0.9 && state.velocity.y < jumpSpeed) {
-            state.velocity.y = jumpSpeed;
-          }
+          clampMinVelUp(state, _gravUp, jumpSpeed);
           if (wasSliding) {
             const hopDir =
               state.horizontalSpeed > 1.0
@@ -346,7 +351,8 @@ export class ParkourMode implements MovementMode {
 
     if (this.wallMode !== 'none') {
       const wn = this.activeWallNormal;
-      _wallRight.crossVectors(_upAxis, wn).normalize();
+      _wallRight.crossVectors(_gravUp, wn);
+      if (_wallRight.lengthSq() > 1e-5) _wallRight.normalize();
 
       const vDotN = state.velocity.dot(wn);
       if (vDotN < 0) state.velocity.addScaledVector(wn, -vDotN);
@@ -414,11 +420,11 @@ export class ParkourMode implements MovementMode {
         targetLean = input.moveX * 0.45;
       } else {
         const cruiseSpeed = 16.5;
-        const horizSpeed = state.horizontalSpeed;
+        const horizSpeed = getTangentVelocity(state, _gravUp, _horizVel);
+        const vUp = getVelUp(state, _gravUp);
 
         if (hasWish) {
           if (horizSpeed > 1.2) {
-            _horizVel.set(state.velocity.x, 0, state.velocity.z);
             const nextSpeed =
               horizSpeed < cruiseSpeed
                 ? Math.min(cruiseSpeed, horizSpeed + 42 * dt)
@@ -426,17 +432,14 @@ export class ParkourMode implements MovementMode {
             _targetHoriz.copy(_wishDir).multiplyScalar(nextSpeed);
             _horizVel.lerp(_targetHoriz, 1 - Math.exp(-11 * dt));
             if (_horizVel.lengthSq() > 0.001) _horizVel.setLength(nextSpeed);
-            state.velocity.x = _horizVel.x;
-            state.velocity.z = _horizVel.z;
           } else {
-            state.velocity.addScaledVector(_wishDir, 46 * dt);
+            _horizVel.addScaledVector(_wishDir, 46 * dt);
           }
           targetLean = input.moveX * 0.4;
         } else {
-          const decel = Math.exp(-12.5 * dt);
-          state.velocity.x *= decel;
-          state.velocity.z *= decel;
+          _horizVel.multiplyScalar(Math.exp(-12.5 * dt));
         }
+        state.velocity.copy(_horizVel).addScaledVector(_gravUp, vUp);
       }
 
       state.velocity.addScaledVector(_gravityVec, dt);
@@ -449,13 +452,12 @@ export class ParkourMode implements MovementMode {
         state.velocity.addScaledVector(state.gravityDir, 40 * dt);
       }
       if (hasWish && !this.diveRolling) {
-        const horizSpeed = state.horizontalSpeed;
+        const horizSpeed = getTangentVelocity(state, _gravUp, _horizVel);
+        const vUp = getVelUp(state, _gravUp);
         if (horizSpeed > 3.0) {
-          _horizVel.set(state.velocity.x, 0, state.velocity.z);
           _targetHoriz.copy(_wishDir).multiplyScalar(horizSpeed);
           _horizVel.lerp(_targetHoriz, 1 - Math.exp(-0.35 * dt)).setLength(horizSpeed);
-          state.velocity.x = _horizVel.x;
-          state.velocity.z = _horizVel.z;
+          state.velocity.copy(_horizVel).addScaledVector(_gravUp, vUp);
         } else {
           state.velocity.addScaledVector(_wishDir, 3.5 * dt);
         }
@@ -485,9 +487,9 @@ export class ParkourMode implements MovementMode {
       }
     }
 
-    // 9. Integrate & Swept Sub-Stepped Resolve
+    // 9. Gravity-Aware Integrate & Swept Sub-Stepped Resolve
     const wasGrounded = state.grounded;
-    const preVy = state.velocity.y;
+    const preVy = getVelUp(state, _gravUp);
     const wasDiveRolling = this.diveRolling;
     const effectiveHalfHeight = this.sliding ? SLIDE_HALF_HEIGHT : state.halfHeight;
 
@@ -499,21 +501,12 @@ export class ParkourMode implements MovementMode {
       state.radius,
       effectiveHalfHeight,
       _capsuleRes,
+      ColliderFlags.SOLID,
+      _gravUp,
     );
     state.position.copy(_capsuleRes.position);
 
-    const minFloorY = effectiveHalfHeight + state.radius;
-    if (state.position.y < minFloorY) {
-      state.position.y = minFloorY;
-      _capsuleRes.grounded = true;
-      _capsuleRes.groundNormal.set(0, 1, 0);
-    }
-
-    state.grounded = _capsuleRes.grounded;
-    state.groundNormal.copy(_capsuleRes.groundNormal);
-    state.wallHit = _capsuleRes.wallHit;
-    state.wallNormal.copy(_capsuleRes.wallNormal);
-    state.ceilingHit = _capsuleRes.ceilingHit;
+    applyWorldBoundsAndContacts(state, _capsuleRes, _gravUp, effectiveHalfHeight);
 
     // 10. Landing Roll (Mid-air L2 Dive Roll OR hard fall while holding L2!)
     if (!wasGrounded && state.grounded) {

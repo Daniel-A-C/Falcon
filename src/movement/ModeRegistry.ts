@@ -1,5 +1,6 @@
 import { stepBaseLocomotion } from './BaseLocomotion';
 import { BlinkMode } from './modes/BlinkMode';
+import { GravityShiftMode } from './modes/GravityShiftMode';
 import { ParkourMode } from './modes/ParkourMode';
 import { SkateSkiMode } from './modes/SkateSkiMode';
 import { SonicRailMode } from './modes/SonicRailMode';
@@ -54,16 +55,7 @@ export function createDefaultModes(): MovementMode[] {
     // --- LEFT BANK (Stick Left) ---
     new SonicRailMode(),
     new BlinkMode(),
-    createPlaceholderMode({
-      id: 'gravity-shift',
-      name: 'Gravity',
-      shortName: 'Gravity',
-      bank: -1,
-      faceSlot: 2,
-      color: '#ec4899',
-      accentColor: '#f9a8d4',
-      controls: { primary: 'Shift', secondary: 'Zero-G', utility: 'Reset' },
-    }),
+    new GravityShiftMode(),
     createPlaceholderMode({
       id: 'summon-kart',
       name: 'Kart',

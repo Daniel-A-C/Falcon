@@ -19,6 +19,10 @@ export class SceneShell {
   public readonly camera: THREE.PerspectiveCamera;
   public readonly world: CollisionWorld;
   public readonly playerMesh: THREE.Group;
+  private readonly playerGravityQuat = new THREE.Quaternion();
+  private readonly playerTargetGravityQuat = new THREE.Quaternion();
+  private readonly playerLocalQuat = new THREE.Quaternion();
+  private readonly playerLocalEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
   private readonly playerBodyMat: THREE.MeshStandardMaterial;
   private readonly playerVisorMat: THREE.MeshStandardMaterial;
@@ -51,6 +55,22 @@ export class SceneShell {
   private readonly blinkLedgeHalo: THREE.Mesh;
   private readonly blinkLaunchArrowGroup: THREE.Group;
   private readonly warpBeaconGroup: THREE.Group;
+  private readonly gravityAimArrowGroup: THREE.Group;
+  private readonly gravityCompassGroup: THREE.Group;
+  private readonly gravityCompassMat: THREE.MeshBasicMaterial;
+  private readonly gravityDebris: Array<{
+    mesh: THREE.Mesh;
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    rotSpeed: THREE.Vector3;
+  }> = [];
+  private readonly gravityNpcs: Array<{
+    anchor: THREE.Group;
+    bodyPivot: THREE.Group;
+    baseY: number;
+    phase: number;
+    baseYaw: number;
+  }> = [];
   private readonly dynamicOrbVisuals: Array<{
     target: HomingTarget;
     mesh: THREE.Group;
@@ -126,7 +146,7 @@ export class SceneShell {
     this.world.addBox(
       new THREE.Vector3(-1050, -8, -1050),
       new THREE.Vector3(1350, 0, 1350),
-      ColliderFlags.SOLID | ColliderFlags.SKATABLE,
+      ColliderFlags.SOLID | ColliderFlags.SKATABLE | ColliderFlags.SWINGABLE,
     );
 
     const grid = new THREE.GridHelper(2400, 200, '#334155', '#1e293b');
@@ -1034,10 +1054,135 @@ export class SceneShell {
     addHomingOrb(-64, 74, 274);
 
     // =========================================================================
-    // CORDONED FUTURE ZONE PADS (cleanly mapped, zero clutter)
+    // ZONE 7 — MAGENTA ZONE: Escher Gravity Cube, Inverted Atrium & Reactive Debris (SOUTH)
+    // Spans x: -2..+50, z: +96..+224 (snug between Violet Colosseum & Indigo Mega-Park!)
     // =========================================================================
-    // Magenta / Wildcard Zone — Gravity / Kart / Gel / Rocket / Dig (South)
-    this.addZoneBorder(18, 145, 56, 100, '#ec4899');
+    this.addZoneBorder(24, 160, 56, 132, '#ec4899');
+
+    const magentaWallMat = new THREE.MeshStandardMaterial({
+      color: '#500724',
+      emissive: '#831843',
+      emissiveIntensity: 0.34,
+      roughness: 0.42,
+      metalness: 0.25,
+    });
+    const magentaGlowMat = new THREE.MeshStandardMaterial({
+      color: '#f472b6',
+      emissive: '#ec4899',
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
+      metalness: 0.4,
+    });
+
+    // 1. Open-Frame 46m x 46m x 46m Escher Gravity Cube (centered at x = 24, y = 23, z = 140)
+    // Walkable East & West walls, walkable inverted ceiling deck, open North & South portals!
+    addParkourBox(2, 23, 140, 2.4, 46, 46, magentaWallMat);   // West wall
+    addParkourBox(46, 23, 140, 2.4, 46, 46, magentaWallMat);  // East wall
+    addParkourBox(24, 46, 140, 46, 2.4, 46, magentaWallMat);  // Walkable Inverted Ceiling Deck!
+    // Interior Escher Floating Monoliths & Inverted Bridges (walk on top, underside, or sides!)
+    addParkourBox(14, 15, 130, 12, 2.2, 16, magentaWallMat);
+    addParkourBox(34, 28, 150, 12, 2.2, 16, magentaWallMat);
+    addParkourBox(24, 22, 140, 3.0, 24, 10, magentaWallMat);
+    // Glowing magenta gravity conduits outlining the Escher Cube edges
+    for (const cy of [12, 24, 36]) {
+      const stripW = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.6, 44), magentaGlowMat);
+      stripW.position.set(3.35, cy, 140);
+      this.scene.add(stripW);
+      const stripE = stripW.clone();
+      stripE.position.set(44.65, cy, 140);
+      this.scene.add(stripE);
+    }
+
+    // 2. Southern Inverted Sky-Tunnel & Floating Monolith Rings (z = 176 -> 218)
+    addParkourBox(24, 32, 194, 32, 2.6, 38, magentaWallMat); // High walkable/inverted canopy
+    addParkourBox(8, 16, 194, 2.6, 32, 34, magentaWallMat);  // West tunnel wall
+    addParkourBox(40, 16, 194, 2.6, 32, 34, magentaWallMat); // East tunnel wall
+    for (const tz of [178, 194, 210]) {
+      const archRing = new THREE.Mesh(
+        new THREE.TorusGeometry(11.5, 0.35, 8, 28),
+        magentaGlowMat,
+      );
+      archRing.position.set(24, 16, tz);
+      this.scene.add(archRing);
+    }
+
+    // 3. 18 Reactive Magenta Physics Debris Cubes (physically tumble with global gravityDir & Zero-G!)
+    const debrisGeo = new THREE.BoxGeometry(1.7, 1.7, 1.7);
+    for (let i = 0; i < 18; i++) {
+      const mesh = new THREE.Mesh(
+        debrisGeo,
+        i % 3 === 0 ? magentaGlowMat : magentaWallMat,
+      );
+      const px = 8 + ((i * 19) % 32);
+      const py = 5 + ((i * 11) % 34);
+      const pz = 122 + ((i * 13) % 86);
+      mesh.position.set(px, py, pz);
+      mesh.castShadow = true;
+      this.scene.add(mesh);
+      this.gravityDebris.push({
+        mesh,
+        pos: new THREE.Vector3(px, py, pz),
+        vel: new THREE.Vector3(0, 0, 0),
+        rotSpeed: new THREE.Vector3(
+          ((i % 5) - 2) * 0.45,
+          (((i + 2) % 5) - 2) * 0.45,
+          (((i + 4) % 5) - 2) * 0.45,
+        ),
+      });
+    }
+
+    // 4. 12 Amused Gravity-Reactive Pill-Guy NPCs clinging to the ground around the Escher Arena!
+    const npcColors = ['#f472b6', '#fb7185', '#c084fc', '#38bdf8', '#facc15', '#34d399'];
+    const npcVisorMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      emissive: '#f8fafc',
+      emissiveIntensity: 0.45,
+    });
+    const npcCoords: ReadonlyArray<readonly [number, number, number]> = [
+      [10, 0, 102], [18, 0, 106], [30, 0, 104], [38, 0, 108],
+      [12, 0, 128], [24, 0, 124], [36, 0, 132], [18, 0, 152],
+      [32, 0, 156], [16, 0, 172], [32, 0, 176], [24, 0, 214],
+    ];
+    for (let i = 0; i < npcCoords.length; i++) {
+      const [nx, ny, nz] = npcCoords[i];
+      const anchor = new THREE.Group();
+      anchor.position.set(nx, ny, nz);
+
+      // Pivot at their feet (y = 0) so their bodies tilt, strain & dangle while clinging to the ground!
+      const bodyPivot = new THREE.Group();
+      const npcMat = new THREE.MeshStandardMaterial({
+        color: npcColors[i % npcColors.length],
+        emissive: npcColors[i % npcColors.length],
+        emissiveIntensity: 0.2,
+        roughness: 0.35,
+      });
+      const pill = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.85, 6, 12), npcMat);
+      pill.position.y = 0.78;
+      pill.castShadow = true;
+      bodyPivot.add(pill);
+
+      const npcVisor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.2), npcVisorMat);
+      npcVisor.position.set(0, 1.08, -0.28);
+      bodyPivot.add(npcVisor);
+
+      // Little grabby hands near ground/sides
+      const handL = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), npcMat);
+      handL.position.set(-0.42, 0.65, -0.15);
+      bodyPivot.add(handL);
+      const handR = handL.clone();
+      handR.position.x = 0.42;
+      bodyPivot.add(handR);
+
+      anchor.add(bodyPivot);
+      this.scene.add(anchor);
+      this.gravityNpcs.push({
+        anchor,
+        bodyPivot,
+        baseY: ny,
+        phase: i * 1.15,
+        baseYaw: (i * 1.7) % (Math.PI * 2),
+      });
+    }
 
     // =========================================================================
     // PLAYER STAND-IN RIG (with cross-mode casting hand accent)
@@ -1306,6 +1451,50 @@ export class SceneShell {
     this.warpBeaconGroup.visible = false;
     this.scene.add(this.warpBeaconGroup);
 
+    // 3D Magenta Gravity Aim Arrow (sprouts from player while holding R2 in Gravity Mode!)
+    this.gravityAimArrowGroup = new THREE.Group();
+    const gravArrowMat = new THREE.MeshBasicMaterial({ color: '#ec4899' });
+    const gravShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, 5.4, 8),
+      gravArrowMat,
+    );
+    gravShaft.rotation.x = Math.PI / 2;
+    gravShaft.position.z = 2.7;
+    this.gravityAimArrowGroup.add(gravShaft);
+    const gravTip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.55, 1.5, 10),
+      new THREE.MeshBasicMaterial({ color: '#f9a8d4' }),
+    );
+    gravTip.rotation.x = Math.PI / 2;
+    gravTip.position.z = 5.8;
+    this.gravityAimArrowGroup.add(gravTip);
+    this.gravityAimArrowGroup.visible = false;
+    this.scene.add(this.gravityAimArrowGroup);
+
+    // Persistent Gravity Compass Ring (visible across ALL modes whenever gravity is shifted or Zero-G!)
+    this.gravityCompassGroup = new THREE.Group();
+    this.gravityCompassMat = new THREE.MeshBasicMaterial({
+      color: '#ec4899',
+      transparent: true,
+      opacity: 0.8,
+      side: THREE.DoubleSide,
+    });
+    const compassRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.15, 0.06, 6, 24),
+      this.gravityCompassMat,
+    );
+    compassRing.rotation.x = Math.PI / 2;
+    this.gravityCompassGroup.add(compassRing);
+    const compassPointer = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.65, 8),
+      this.gravityCompassMat,
+    );
+    compassPointer.rotation.x = Math.PI;
+    compassPointer.position.y = -0.95;
+    this.gravityCompassGroup.add(compassPointer);
+    this.gravityCompassGroup.visible = false;
+    this.scene.add(this.gravityCompassGroup);
+
     // Zero-GC Burst Explosion VFX Pool (trampoline bounces, rail boost strips, Sonic Booms!)
     for (let i = 0; i < 8; i++) {
       const group = new THREE.Group();
@@ -1382,25 +1571,41 @@ export class SceneShell {
     blinkLaunchDir?: THREE.Vector3,
     warpAnchorActive = false,
     warpAnchorPos?: THREE.Vector3,
+    gravityAimActive = false,
+    gravityAimDir?: THREE.Vector3,
+    gravityDir?: THREE.Vector3,
+    gravityScale = 1,
   ): void {
     this.playerMesh.position.copy(position);
 
     const scaleY = 1 - Math.min(0.4, crouch * 0.26) + pushKickPulse * 0.14;
     const scaleXZ = 1 + Math.min(0.15, crouch * 0.1) + pushKickPulse * 0.12;
     this.playerMesh.scale.set(scaleXZ, scaleY, scaleXZ);
-    this.playerMesh.position.y -= Math.min(0.3, crouch * 0.2);
 
-    this.playerMesh.rotation.order = 'YXZ';
-    this.playerMesh.rotation.y = facingYaw;
-    this.playerMesh.rotation.z = -lean * 0.38;
-
-    if (wingsOpen) {
-      // Horizontal Superman / Wingsuit flight posture tilted by live flightPitch
-      this.playerMesh.rotation.x = -Math.PI * 0.44 + flightPitch * 0.85;
-    } else {
-      // Allow steep nose-down pitch during aggressive L3 Dive-Bomb!
-      this.playerMesh.rotation.x = Math.min(1.15, crouch * 0.45) - pushKickPulse * 0.32;
+    // Smoothly align player rig's local "up" with -gravityDir so the pill-guy stands upright on walls & angles!
+    const gravRefUp = new THREE.Vector3(0, 1, 0);
+    if (gravityDir && gravityScale > 0.05) {
+      const desiredUp = gravityDir.clone().negate().normalize();
+      if (desiredUp.y < -0.999) {
+        this.playerTargetGravityQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
+      } else {
+        this.playerTargetGravityQuat.setFromUnitVectors(gravRefUp, desiredUp);
+      }
+      this.playerGravityQuat.slerp(this.playerTargetGravityQuat, 0.18);
     }
+
+    const crouchOffset = Math.min(0.3, crouch * 0.2);
+    const tiltedUp = gravRefUp.clone().applyQuaternion(this.playerGravityQuat);
+    this.playerMesh.position.addScaledVector(tiltedUp, -crouchOffset);
+
+    const pitchX = wingsOpen
+      ? -Math.PI * 0.44 + flightPitch * 0.85
+      : Math.min(1.15, crouch * 0.45) - pushKickPulse * 0.32;
+    this.playerLocalEuler.set(pitchX, facingYaw, -lean * 0.38, 'YXZ');
+    this.playerLocalQuat.setFromEuler(this.playerLocalEuler);
+    this.playerMesh.quaternion
+      .copy(this.playerGravityQuat)
+      .multiply(this.playerLocalQuat);
 
     this.wingsMesh.visible = wingsOpen;
     this.chuteMesh.visible = chuteOpen;
@@ -1445,6 +1650,36 @@ export class SceneShell {
       this.warpBeaconGroup.rotation.y = performance.now() * 0.003;
     } else {
       this.warpBeaconGroup.visible = false;
+    }
+
+    if (gravityAimActive && gravityAimDir) {
+      this.gravityAimArrowGroup.visible = true;
+      this.gravityAimArrowGroup.position.copy(position);
+      this.gravityAimArrowGroup.lookAt(
+        position.x + gravityAimDir.x,
+        position.y + gravityAimDir.y,
+        position.z + gravityAimDir.z,
+      );
+    } else {
+      this.gravityAimArrowGroup.visible = false;
+    }
+
+    // Show Persistent Gravity Compass whenever gravity is shifted away from -Y, Floaty, OR Zero-G!
+    const isModifiedGravity =
+      gravityScale < 0.9 || (gravityDir !== undefined && gravityDir.y > -0.92);
+    if (isModifiedGravity && gravityDir) {
+      this.gravityCompassGroup.visible = true;
+      this.gravityCompassGroup.position.copy(position);
+      if (gravityScale < 0.05) {
+        this.gravityCompassMat.color.set('#38bdf8');
+        this.gravityCompassGroup.rotation.set(0, performance.now() * 0.003, 0);
+      } else {
+        this.gravityCompassMat.color.set(gravityScale < 0.5 ? '#c084fc' : '#ec4899');
+        const down = new THREE.Vector3(0, -1, 0);
+        this.gravityCompassGroup.quaternion.setFromUnitVectors(down, gravityDir);
+      }
+    } else {
+      this.gravityCompassGroup.visible = false;
     }
 
     const upAxis = new THREE.Vector3(0, 1, 0);
@@ -1552,13 +1787,119 @@ export class SceneShell {
     slot.group.visible = true;
   }
 
-  public updateDynamicWorld(simDt: number): void {
+  public updateDynamicWorld(
+    simDt: number,
+    gravityDir?: THREE.Vector3,
+    gravityScale = 1,
+  ): void {
     this.dynamicClock += simDt;
     this.world.updateDynamicTargets(this.dynamicClock);
     for (let i = 0; i < this.dynamicOrbVisuals.length; i++) {
       const entry = this.dynamicOrbVisuals[i];
       entry.mesh.position.copy(entry.target.position);
       entry.mesh.rotation.y = this.dynamicClock * 2.2;
+    }
+    // Update 18 reactive Magenta Physics Debris Cubes inside the Escher Gravity Arena!
+    if (gravityDir && simDt > 0) {
+      const gx = gravityDir.x * 22.0 * gravityScale;
+      const gy = gravityDir.y * 22.0 * gravityScale;
+      const gz = gravityDir.z * 22.0 * gravityScale;
+      const drag = Math.exp((gravityScale < 0.5 ? -0.35 : -0.6) * simDt);
+      for (let i = 0; i < this.gravityDebris.length; i++) {
+        const d = this.gravityDebris[i];
+        d.vel.x = (d.vel.x + gx * simDt) * drag;
+        d.vel.y = (d.vel.y + gy * simDt) * drag;
+        d.vel.z = (d.vel.z + gz * simDt) * drag;
+        d.pos.addScaledVector(d.vel, simDt);
+
+        // Soft arena bounds (x: 4..44, y: 1.2..44, z: 118..212) so debris tumbles inside the Escher Cube!
+        if (d.pos.x < 4.5) { d.pos.x = 4.5; d.vel.x = Math.abs(d.vel.x) * 0.45; }
+        else if (d.pos.x > 43.5) { d.pos.x = 43.5; d.vel.x = -Math.abs(d.vel.x) * 0.45; }
+        if (d.pos.y < 1.2) { d.pos.y = 1.2; d.vel.y = Math.abs(d.vel.y) * 0.45; }
+        else if (d.pos.y > 43.5) { d.pos.y = 43.5; d.vel.y = -Math.abs(d.vel.y) * 0.45; }
+        if (d.pos.z < 118) { d.pos.z = 118; d.vel.z = Math.abs(d.vel.z) * 0.45; }
+        else if (d.pos.z > 212) { d.pos.z = 212; d.vel.z = -Math.abs(d.vel.z) * 0.45; }
+
+        d.mesh.position.copy(d.pos);
+        d.mesh.rotation.x += d.rotSpeed.x * simDt;
+        d.mesh.rotation.y += d.rotSpeed.y * simDt;
+        d.mesh.rotation.z += d.rotSpeed.z * simDt;
+      }
+
+      // Pairwise cube-to-cube elastic separation so debris cubes clack & stack instead of bunching inside each other!
+      const minSep = 1.95;
+      const minSepSq = minSep * minSep;
+      for (let i = 0; i < this.gravityDebris.length; i++) {
+        const a = this.gravityDebris[i];
+        for (let j = i + 1; j < this.gravityDebris.length; j++) {
+          const b = this.gravityDebris[j];
+          const dx = b.pos.x - a.pos.x;
+          const dy = b.pos.y - a.pos.y;
+          const dz = b.pos.z - a.pos.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
+          if (distSq < minSepSq && distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const nz = dz / dist;
+            const overlap = (minSep - dist) * 0.5;
+            a.pos.x -= nx * overlap;
+            a.pos.y -= ny * overlap;
+            a.pos.z -= nz * overlap;
+            b.pos.x += nx * overlap;
+            b.pos.y += ny * overlap;
+            b.pos.z += nz * overlap;
+
+            const rvx = b.vel.x - a.vel.x;
+            const rvy = b.vel.y - a.vel.y;
+            const rvz = b.vel.z - a.vel.z;
+            const velAlongN = rvx * nx + rvy * ny + rvz * nz;
+            if (velAlongN < 0) {
+              const imp = -0.68 * velAlongN;
+              a.vel.x -= nx * imp;
+              a.vel.y -= ny * imp;
+              a.vel.z -= nz * imp;
+              b.vel.x += nx * imp;
+              b.vel.y += ny * imp;
+              b.vel.z += nz * imp;
+            }
+            a.mesh.position.copy(a.pos);
+            b.mesh.position.copy(b.pos);
+          }
+        }
+      }
+
+      // Animate 12 Amused Pill-Guy NPCs clinging to the ground & straining with global gravity!
+      const defaultUp = new THREE.Vector3(0, 1, 0);
+      const leanDir = new THREE.Vector3();
+      const targetQuat = new THREE.Quaternion();
+      const wiggleQuat = new THREE.Quaternion();
+      const zAxis = new THREE.Vector3(0, 0, 1);
+
+      for (let i = 0; i < this.gravityNpcs.length; i++) {
+        const npc = this.gravityNpcs[i];
+        const t = this.dynamicClock * 3.8 + npc.phase;
+        if (gravityScale < 0.5) {
+          // Zero-G: float slightly on tip-toes waving while clinging to the ground!
+          npc.anchor.position.y = npc.baseY + 0.35 + Math.sin(t * 0.8) * 0.2;
+          targetQuat.setFromAxisAngle(zAxis, Math.sin(t) * 0.25);
+          npc.bodyPivot.quaternion.slerp(targetQuat, 1 - Math.exp(-8 * simDt));
+        } else if (gravityDir.y < -0.92) {
+          // Normal downward gravity: happy upright idle bob!
+          npc.anchor.position.y = npc.baseY;
+          targetQuat.setFromAxisAngle(defaultUp, npc.baseYaw + Math.sin(t * 0.35) * 0.25);
+          npc.bodyPivot.quaternion.slerp(targetQuat, 1 - Math.exp(-8 * simDt));
+        } else {
+          // Shifted/Inverted gravity: cling desperately to the ground while dangling/leaning along gravityDir!
+          npc.anchor.position.y = npc.baseY;
+          // Blend upright with gravityDir so they strain sideways or dangle upward while gripping the floor!
+          leanDir.set(gravityDir.x, Math.max(0.2, gravityDir.y + 0.35), gravityDir.z).normalize();
+          targetQuat.setFromUnitVectors(defaultUp, leanDir);
+          wiggleQuat.setFromAxisAngle(zAxis, Math.sin(t * 2.2) * 0.18);
+          targetQuat.multiply(wiggleQuat);
+          npc.bodyPivot.quaternion.slerp(targetQuat, 1 - Math.exp(-7 * simDt));
+        }
+      }
     }
     for (let i = 0; i < this.burstPool.length; i++) {
       const b = this.burstPool[i];

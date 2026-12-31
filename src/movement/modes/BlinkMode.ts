@@ -4,6 +4,13 @@ import {
   createCapsuleResult,
   createRaycastHit,
 } from '../../physics/Collider';
+import {
+  applyWorldBoundsAndContacts,
+  clampMinVelUp,
+  getGravityUp,
+  getTangentVelocity,
+  getVelUp,
+} from '../GravityFrame';
 import type { ModeContext, MovementMode } from '../MovementMode';
 
 // Zero-GC scratch vectors
@@ -18,6 +25,7 @@ const _prevPos = new THREE.Vector3();
 const _rayOrigin = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
 const _probePt = new THREE.Vector3();
+const _gravUp = new THREE.Vector3(0, 1, 0);
 const _downAxis = new THREE.Vector3(0, -1, 0);
 const _upAxis = new THREE.Vector3(0, 1, 0);
 const _capsuleRes = createCapsuleResult();
@@ -126,17 +134,11 @@ export class BlinkMode implements MovementMode {
       state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
     }
 
-    // 2. Camera-relative wish & 3D aim vectors
-    camera.getForwardXZ(_camForward);
-    camera.getRightXZ(_camRight);
-    const cosPitch = Math.cos(camera.pitch);
-    _camAim3D
-      .set(
-        -Math.sin(camera.yaw) * cosPitch,
-        -Math.sin(camera.pitch),
-        -Math.cos(camera.yaw) * cosPitch,
-      )
-      .normalize();
+    // 2. Camera-relative wish & 3D aim vectors in current 3D gravity frame!
+    getGravityUp(state, _gravUp);
+    camera.getForwardInGravityPlane(_camForward);
+    camera.getRightInGravityPlane(_camRight);
+    camera.getAimDirection3D(_camAim3D);
 
     _wishDir
       .set(0, 0, 0)
@@ -280,26 +282,21 @@ export class BlinkMode implements MovementMode {
       state.modeTimeScale = 1.0;
     }
 
-    // 5. Jump (Ground) OR Instant Vertical Up-Blink (Mid-Air X!)
+    // 5. Jump (Ground) OR Instant Vertical Up-Blink along _gravUp (Mid-Air X!)
     if (this.aimingKind === 'none' && state.jumpBufferTimer > 0) {
       if (state.coyoteTimer > 0) {
-        const jumpSpeed = 14.5;
-        state.velocity.addScaledVector(state.gravityDir, -jumpSpeed);
-        if (state.gravityDir.y < -0.9 && state.velocity.y < jumpSpeed) {
-          state.velocity.y = jumpSpeed;
-        }
+        clampMinVelUp(state, _gravUp, 14.5);
         state.grounded = false;
         state.coyoteTimer = 0;
         state.jumpBufferTimer = 0;
         ctx.audio?.playJump(false);
       } else if (this.charges > 0) {
-        // MID-AIR X -> INSTANT VERTICAL UP-BLINK!
         state.jumpBufferTimer = 0;
         this.executeVerticalUpBlink(ctx);
       }
     }
 
-    // 6. Crisp Ground Sprint & Committed Low-Control Air Physics
+    // 6. Crisp Ground Sprint & Committed Low-Control Air Physics (3D gravity-native!)
     _gravityVec
       .copy(state.gravityDir)
       .multiplyScalar(state.gravityStrength * state.gravityScale * 1.35);
@@ -307,10 +304,10 @@ export class BlinkMode implements MovementMode {
     let targetLean = 0;
     if (state.grounded) {
       const cruiseSpeed = 19.5;
-      const horizSpeed = state.horizontalSpeed;
+      const horizSpeed = getTangentVelocity(state, _gravUp, _horizVel);
+      const vUp = getVelUp(state, _gravUp);
       if (hasWish) {
         if (horizSpeed > 1.2) {
-          _horizVel.set(state.velocity.x, 0, state.velocity.z);
           const nextSpeed =
             horizSpeed < cruiseSpeed
               ? Math.min(cruiseSpeed, horizSpeed + 44 * dt)
@@ -318,28 +315,24 @@ export class BlinkMode implements MovementMode {
           _targetHoriz.copy(_wishDir).multiplyScalar(nextSpeed);
           _horizVel.lerp(_targetHoriz, 1 - Math.exp(-10 * dt));
           if (_horizVel.lengthSq() > 0.001) _horizVel.setLength(nextSpeed);
-          state.velocity.x = _horizVel.x;
-          state.velocity.z = _horizVel.z;
         } else {
-          state.velocity.addScaledVector(_wishDir, 46 * dt);
+          _horizVel.addScaledVector(_wishDir, 46 * dt);
         }
         targetLean = input.moveX * 0.45;
       } else {
-        const decel = Math.exp(-10.5 * dt);
-        state.velocity.x *= decel;
-        state.velocity.z *= decel;
+        _horizVel.multiplyScalar(Math.exp(-10.5 * dt));
       }
+      state.velocity.copy(_horizVel).addScaledVector(_gravUp, vUp);
       state.velocity.addScaledVector(_gravityVec, dt);
     } else {
       state.velocity.addScaledVector(_gravityVec, dt);
       if (hasWish) {
-        const horizSpeed = state.horizontalSpeed;
+        const horizSpeed = getTangentVelocity(state, _gravUp, _horizVel);
+        const vUp = getVelUp(state, _gravUp);
         if (horizSpeed > 3.0) {
-          _horizVel.set(state.velocity.x, 0, state.velocity.z);
           _targetHoriz.copy(_wishDir).multiplyScalar(horizSpeed);
           _horizVel.lerp(_targetHoriz, 1 - Math.exp(-0.4 * dt)).setLength(horizSpeed);
-          state.velocity.x = _horizVel.x;
-          state.velocity.z = _horizVel.z;
+          state.velocity.copy(_horizVel).addScaledVector(_gravUp, vUp);
         } else {
           state.velocity.addScaledVector(_wishDir, 4.0 * dt);
         }
@@ -347,7 +340,7 @@ export class BlinkMode implements MovementMode {
       }
     }
 
-    // 7. Swept Sub-Stepped Collision
+    // 7. Gravity-Aware Swept Sub-Stepped Collision
     _prevPos.copy(state.position);
     state.position.addScaledVector(state.velocity, dt);
     world.moveAndResolveCapsule(
@@ -356,33 +349,12 @@ export class BlinkMode implements MovementMode {
       state.radius,
       state.halfHeight,
       _capsuleRes,
+      ColliderFlags.SOLID,
+      _gravUp,
     );
     state.position.copy(_capsuleRes.position);
 
-    const minFloorY = state.halfHeight + state.radius;
-    if (state.position.y < minFloorY) {
-      state.position.y = minFloorY;
-      _capsuleRes.grounded = true;
-      _capsuleRes.groundNormal.set(0, 1, 0);
-    }
-
-    state.grounded = _capsuleRes.grounded;
-    state.groundNormal.copy(_capsuleRes.groundNormal);
-    state.wallHit = _capsuleRes.wallHit;
-    state.wallNormal.copy(_capsuleRes.wallNormal);
-    state.ceilingHit = _capsuleRes.ceilingHit;
-
-    if (state.grounded) {
-      const vn = state.velocity.dot(state.groundNormal);
-      if (vn < 0) state.velocity.addScaledVector(state.groundNormal, -vn);
-    }
-    if (state.wallHit && Math.abs(state.wallNormal.y) < 0.35) {
-      const vInto = state.velocity.dot(state.wallNormal);
-      if (vInto < 0) state.velocity.addScaledVector(state.wallNormal, -vInto);
-    }
-    if (state.ceilingHit && state.velocity.y > 0) {
-      state.velocity.y = 0;
-    }
+    applyWorldBoundsAndContacts(state, _capsuleRes, _gravUp);
 
     // 8. Check Mid-Air Blink Crystal Refill Nodes (homing targets in Violet Zone!)
     if (!state.grounded && this.charges < MAX_CHARGES) {
@@ -602,7 +574,7 @@ export class BlinkMode implements MovementMode {
     ctx.audio?.playBlink(useAimedLaunch);
   }
 
-  /** Mid-Air X: Instant Vertical Up-Blink (+16.5m straight up with ceiling check)! */
+  /** Mid-Air X: Instant Gravity-Up Blink (+16.5m along `_gravUp` with ceiling check)! */
   private executeVerticalUpBlink(ctx: ModeContext): void {
     const { state, camera, world } = ctx;
     this.charges = Math.max(0, this.charges - 1);
@@ -611,7 +583,7 @@ export class BlinkMode implements MovementMode {
     if (
       world.raycast(
         state.position,
-        _upAxis,
+        _gravUp,
         UP_BLINK_HEIGHT + state.halfHeight + state.radius,
         _ceilHit,
         ColliderFlags.SOLID,
@@ -623,12 +595,19 @@ export class BlinkMode implements MovementMode {
       );
     }
 
-    state.position.y += riseDist;
-    world.resolveCapsule(state.position, state.radius, state.halfHeight, _capsuleRes);
+    state.position.addScaledVector(_gravUp, riseDist);
+    world.resolveCapsule(
+      state.position,
+      state.radius,
+      state.halfHeight,
+      _capsuleRes,
+      ColliderFlags.SOLID,
+      _gravUp,
+    );
     state.position.copy(_capsuleRes.position);
     state.prevPosition.copy(state.position);
     state.grounded = false;
-    state.velocity.y = Math.max(state.velocity.y, 7.5);
+    clampMinVelUp(state, _gravUp, 7.5);
     state.pushKickPulse = 0.85;
     this.triggerBurst(ctx, state.position, '#d8b4fe', 1.15);
     camera.addZoomKick(0.8);

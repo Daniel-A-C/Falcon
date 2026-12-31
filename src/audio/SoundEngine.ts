@@ -472,6 +472,40 @@ export class SoundEngine {
     this.noiseBurst(ctx, 3800, 0.15, 0.18, now);
   }
 
+  public playGravityShift(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Deep cosmic bass bend + resonant magenta shimmer
+    this.tone(ctx, 'sine', 140, 48, 0.28, 0.26, now);
+    this.tone(ctx, 'triangle', 220, 440, 0.24, 0.14, now + 0.02);
+    this.tone(ctx, 'sine', 660, 880, 0.2, 0.09, now + 0.04);
+    this.noiseBurst(ctx, 1400, 0.16, 0.14, now);
+  }
+
+  public playZeroGToggle(zeroGOn: boolean): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (zeroGOn) {
+      // Weightless upward ethereal chime
+      this.tone(ctx, 'sine', 340, 760, 0.26, 0.16, now);
+      this.tone(ctx, 'triangle', 510, 1020, 0.22, 0.1, now + 0.03);
+    } else {
+      // Heavy gravity re-engagement thump
+      this.tone(ctx, 'sine', 420, 95, 0.22, 0.22, now);
+      this.tone(ctx, 'triangle', 180, 68, 0.18, 0.16, now + 0.02);
+    }
+  }
+
+  public playGravityReset(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'triangle', 520, 260, 0.16, 0.16, now);
+    this.tone(ctx, 'sine', 260, 130, 0.18, 0.18, now + 0.03);
+  }
+
   public dispose(): void {
     window.removeEventListener('pointerdown', this.unlock);
     window.removeEventListener('keydown', this.unlock);

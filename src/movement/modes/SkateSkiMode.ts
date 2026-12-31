@@ -4,6 +4,11 @@ import {
   createCapsuleResult,
   createRaycastHit,
 } from '../../physics/Collider';
+import {
+  applyWorldBoundsAndContacts,
+  getGravityUp,
+  getVelUp,
+} from '../GravityFrame';
 import type { ModeContext, MovementMode } from '../MovementMode';
 
 // Zero-GC scratch vectors
@@ -22,6 +27,7 @@ const _rayOrigin = new THREE.Vector3();
 const _prevPos = new THREE.Vector3();
 const _snapOrigin = new THREE.Vector3();
 const _snapDir = new THREE.Vector3(0, -1, 0);
+const _gravUp = new THREE.Vector3(0, 1, 0);
 const _capsuleRes = createCapsuleResult();
 const _grappleHit = createRaycastHit();
 const _snapHit = createRaycastHit();
@@ -109,9 +115,10 @@ export class SkateSkiMode implements MovementMode {
       state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
     }
 
-    // 3. Camera-relative wish direction
-    camera.getForwardXZ(_camForward);
-    camera.getRightXZ(_camRight);
+    // 3. Camera-relative wish direction in current 3D gravity plane!
+    getGravityUp(state, _gravUp);
+    camera.getForwardInGravityPlane(_camForward);
+    camera.getRightInGravityPlane(_camRight);
     _wishDir
       .set(0, 0, 0)
       .addScaledVector(_camForward, input.moveY)
@@ -123,7 +130,7 @@ export class SkateSkiMode implements MovementMode {
     const hasWish = wishMag > 0.08;
 
     // 4. Cross-mode Targeted Grapple Hook (R1 / R / Q) — Crimson Red accent!
-    camera.camera.getWorldDirection(_camAimDir);
+    camera.getAimDirection3D(_camAimDir);
     _rayOrigin.copy(camera.camera.position);
     const aimHit = world.raycast(
       _rayOrigin,
@@ -312,7 +319,7 @@ export class SkateSkiMode implements MovementMode {
       justJumped = true;
     }
 
-    // 8. Integrate & Swept Sub-Stepped Resolve Collisions (anti-tunneling + smooth hills!)
+    // 8. Gravity-Aware Integrate & Swept Sub-Stepped Resolve Collisions
     _preImpactVel.copy(state.velocity);
     _prevPos.copy(state.position);
     state.position.addScaledVector(state.velocity, dt);
@@ -322,38 +329,24 @@ export class SkateSkiMode implements MovementMode {
       state.radius,
       state.halfHeight,
       _capsuleRes,
+      ColliderFlags.SOLID,
+      _gravUp,
     );
     state.position.copy(_capsuleRes.position);
 
-    const minFloorY = state.halfHeight + state.radius;
-    if (state.position.y < minFloorY) {
-      state.position.y = minFloorY;
-      _capsuleRes.grounded = true;
-      _capsuleRes.groundNormal.set(0, 1, 0);
-    }
+    applyWorldBoundsAndContacts(state, _capsuleRes, _gravUp);
 
-    state.grounded = _capsuleRes.grounded;
-    state.groundNormal.copy(_capsuleRes.groundNormal);
-    state.wallHit = _capsuleRes.wallHit;
-    state.wallNormal.copy(_capsuleRes.wallNormal);
-    state.ceilingHit = _capsuleRes.ceilingHit;
-
-    // Ground-snap probe: keeps capsule smoothly glued to curved hills & triangle seams
-    // while still allowing fast uphill ramp crests (vy >= 4.5) to launch cleanly into the air!
+    // Gravity-relative ground-snap probe: keeps capsule glued to curved hills, walls, or ceilings!
     if (
       wasGrounded &&
       !state.grounded &&
       !justJumped &&
       !this.grappleActive &&
       state.gravityScale > 0 &&
-      state.velocity.y < 4.5
+      getVelUp(state, _gravUp) < 4.5
     ) {
       const footOffset = state.halfHeight + state.radius;
-      _snapOrigin.set(
-        state.position.x,
-        state.position.y - footOffset + 0.18,
-        state.position.z,
-      );
+      _snapOrigin.copy(state.position).addScaledVector(_gravUp, -(footOffset - 0.18));
       _snapDir.copy(state.gravityDir);
       if (
         world.raycast(
@@ -363,12 +356,11 @@ export class SkateSkiMode implements MovementMode {
           _snapHit,
           ColliderFlags.SOLID,
         ) &&
-        _snapHit.normal.y >= world.groundNormalMinY
+        _snapHit.normal.dot(_gravUp) >= world.groundNormalMinY
       ) {
-        state.position.y = _snapHit.point.y + footOffset - 0.005;
+        state.position.copy(_snapHit.point).addScaledVector(_gravUp, footOffset - 0.005);
         state.grounded = true;
         state.groundNormal.copy(_snapHit.normal);
-        // Project velocity smoothly along the newly snapped hill slope
         const vn = state.velocity.dot(state.groundNormal);
         state.velocity.addScaledVector(state.groundNormal, -vn);
       }

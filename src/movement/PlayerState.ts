@@ -76,6 +76,10 @@ export class PlayerState {
   public warpAnchorActive = false;
   public readonly warpAnchorPos = new THREE.Vector3();
 
+  // Gravity Shift Mode 3D aim arrow (rendered by SceneShell)
+  public gravityAimActive = false;
+  public readonly gravityAimDir = new THREE.Vector3(0, -1, 0);
+
   constructor(spawn: THREE.Vector3) {
     this.reset(spawn);
   }
@@ -124,6 +128,8 @@ export class PlayerState {
     this.blinkLaunchDir.set(0, 0, -1);
     this.warpAnchorActive = false;
     this.warpAnchorPos.set(0, 0, 0);
+    this.gravityAimActive = false;
+    this.gravityAimDir.set(0, -1, 0);
     this.tetherAnchor.set(0, 0, 0);
     this.leftTetherActive = false;
     this.leftTetherAnchor.set(0, 0, 0);

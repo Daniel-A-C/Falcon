@@ -147,6 +147,7 @@ export class CollisionWorld {
   private readonly _stepStart = new THREE.Vector3();
   private readonly _stepDelta = new THREE.Vector3();
   private readonly _stepTarget = new THREE.Vector3();
+  private readonly _defaultUp = new THREE.Vector3(0, 1, 0);
 
   /** Minimum normal.y to classify a surface as walkable/skatable ground (~51 deg). */
   public readonly groundNormalMinY = 0.62;
@@ -555,26 +556,20 @@ export class CollisionWorld {
     halfHeight: number,
     out: CapsuleResult,
     mask: ColliderFlagMask = ColliderFlags.SOLID,
+    upDir?: THREE.Vector3,
   ): CapsuleResult {
+    const up = upDir ?? this._defaultUp;
     out.position.copy(center);
     out.grounded = false;
-    out.groundNormal.set(0, 1, 0);
+    out.groundNormal.copy(up);
     out.wallHit = false;
     out.wallNormal.set(0, 0, 0);
     out.ceilingHit = false;
     out.hitCount = 0;
 
-    const pad = radius + 0.15;
-    this._min.set(
-      center.x - pad,
-      center.y - halfHeight - pad,
-      center.z - pad,
-    );
-    this._max.set(
-      center.x + pad,
-      center.y + halfHeight + pad,
-      center.z + pad,
-    );
+    const pad = radius + halfHeight + 0.15;
+    this._min.set(center.x - pad, center.y - pad, center.z - pad);
+    this._max.set(center.x + pad, center.y + pad, center.z + pad);
 
     this.gatherCandidates(
       this._min,
@@ -593,9 +588,9 @@ export class CollisionWorld {
     for (let iter = 0; iter < iterations; iter++) {
       let movedThisIter = false;
 
-      this._p0.set(out.position.x, out.position.y - halfHeight, out.position.z);
+      this._p0.copy(out.position).addScaledVector(up, -halfHeight);
       this._pMid.copy(out.position);
-      this._p1.set(out.position.x, out.position.y + halfHeight, out.position.z);
+      this._p1.copy(out.position).addScaledVector(up, halfHeight);
 
       for (let i = 0; i < this.candidates.length; i++) {
         const col = this.candidates[i];
@@ -656,12 +651,13 @@ export class CollisionWorld {
           out.hitCount += 1;
           movedThisIter = true;
 
-          if (this._normal.y >= this.groundNormalMinY) {
-            if (!out.grounded || this._normal.y > out.groundNormal.y) {
+          const nDotUp = this._normal.dot(up);
+          if (nDotUp >= this.groundNormalMinY) {
+            if (!out.grounded || nDotUp > out.groundNormal.dot(up)) {
               out.grounded = true;
               out.groundNormal.copy(this._normal);
             }
-          } else if (this._normal.y <= -0.65) {
+          } else if (nDotUp <= -0.65) {
             out.ceilingHit = true;
           } else {
             out.wallHit = true;
@@ -678,9 +674,8 @@ export class CollisionWorld {
 
   /**
    * Swept sub-stepped capsule movement from `startPos` to `endPos`.
-   * Prevents high-speed tunneling (150+ km/h swings, dives, and ski launches)
-   * through thin hill triangles, roofs, and the ground plane by sub-stepping
-   * whenever displacement exceeds `radius * 0.6`.
+   * Supports arbitrary 3D gravity up-vectors (`upDir`) so inverted & sideways gravity
+   * classify ceilings and walls as walkable ground automatically!
    */
   public moveAndResolveCapsule(
     startPos: THREE.Vector3,
@@ -689,13 +684,15 @@ export class CollisionWorld {
     halfHeight: number,
     out: CapsuleResult,
     mask: ColliderFlagMask = ColliderFlags.SOLID,
+    upDir?: THREE.Vector3,
   ): CapsuleResult {
+    const up = upDir ?? this._defaultUp;
     this._stepDelta.subVectors(endPos, startPos);
     const totalDist = this._stepDelta.length();
     const maxStep = Math.max(0.18, radius * 0.6);
 
     if (totalDist <= maxStep) {
-      return this.resolveCapsule(endPos, radius, halfHeight, out, mask);
+      return this.resolveCapsule(endPos, radius, halfHeight, out, mask, up);
     }
 
     const steps = Math.min(10, Math.ceil(totalDist / maxStep));
@@ -705,13 +702,13 @@ export class CollisionWorld {
     let anyGrounded = false;
     let anyWall = false;
     let anyCeiling = false;
-    const bestGroundNormal = new THREE.Vector3(0, 1, 0);
+    const bestGroundNormal = up.clone();
     const lastWallNormal = new THREE.Vector3();
     let totalHits = 0;
 
     for (let s = 0; s < steps; s++) {
       this._stepTarget.copy(this._stepStart).add(this._stepDelta);
-      this.resolveCapsule(this._stepTarget, radius, halfHeight, out, mask);
+      this.resolveCapsule(this._stepTarget, radius, halfHeight, out, mask, up);
       this._stepStart.copy(out.position);
       totalHits += out.hitCount;
 
@@ -727,9 +724,12 @@ export class CollisionWorld {
         anyCeiling = true;
       }
 
-      // If we hit a surface solidly on an early sub-step, stop advancing along the blocked component
-      if (out.hitCount > 0 && out.grounded && this._stepDelta.y < 0) {
-        this._stepDelta.y = 0;
+      // Stop advancing along the blocked downward component after early ground impact
+      if (out.hitCount > 0 && out.grounded) {
+        const stepAlongUp = this._stepDelta.dot(up);
+        if (stepAlongUp < 0) {
+          this._stepDelta.addScaledVector(up, -stepAlongUp);
+        }
       }
     }
 

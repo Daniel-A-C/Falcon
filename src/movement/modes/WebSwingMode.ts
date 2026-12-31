@@ -5,6 +5,14 @@ import {
   createCapsuleResult,
   createRaycastHit,
 } from '../../physics/Collider';
+import {
+  applyWorldBoundsAndContacts,
+  clampMinVelUp,
+  getGravityUp,
+  getTangentVelocity,
+  getVelUp,
+  setVelUp,
+} from '../GravityFrame';
 import type { ModeContext, MovementMode } from '../MovementMode';
 
 interface WebLine {
@@ -50,7 +58,9 @@ const _losDir = new THREE.Vector3();
 const _wallRight = new THREE.Vector3();
 const _wallWish = new THREE.Vector3();
 const _wallProbeDir = new THREE.Vector3();
-const _upAxis = new THREE.Vector3(0, 1, 0);
+const _gravUp = new THREE.Vector3(0, 1, 0);
+const _idealSwingPt = new THREE.Vector3();
+const _planeDelta = new THREE.Vector3();
 const _capsuleRes = createCapsuleResult();
 const _rayHit = createRaycastHit();
 const _losHit = createRaycastHit();
@@ -162,10 +172,11 @@ export class WebSwingMode implements MovementMode {
       state.coyoteTimer = Math.max(0, state.coyoteTimer - dt);
     }
 
-    // 2. Camera-relative wish direction
-    camera.getForwardXZ(_camForward);
-    camera.getRightXZ(_camRight);
-    camera.camera.getWorldDirection(_camAimDir);
+    // 2. Camera-relative wish direction in current 3D gravity plane!
+    getGravityUp(state, _gravUp);
+    camera.getForwardInGravityPlane(_camForward);
+    camera.getRightInGravityPlane(_camRight);
+    camera.getAimDirection3D(_camAimDir);
     _wishDir
       .set(0, 0, 0)
       .addScaledVector(_camForward, input.moveY)
@@ -282,7 +293,7 @@ export class WebSwingMode implements MovementMode {
         if (vInto < 0) state.velocity.addScaledVector(wn, -vInto);
 
         state.velocity.addScaledVector(wn, 18.5);
-        state.velocity.y = Math.max(state.velocity.y * 0.45 + 16.5, 16.5);
+        clampMinVelUp(state, _gravUp, Math.max(getVelUp(state, _gravUp) * 0.45 + 16.5, 16.5));
         const boostDir = hasWish ? _wishDir : _camForward;
         state.velocity.addScaledVector(boostDir, 8.0);
 
@@ -292,21 +303,16 @@ export class WebSwingMode implements MovementMode {
         camera.addZoomKick(1.1);
         ctx.audio?.playWallKick();
       } else if (state.coyoteTimer > 0) {
-        // Grounded Jump
-        const jumpSpeed = 14.5;
-        state.velocity.addScaledVector(state.gravityDir, -jumpSpeed);
-        if (state.gravityDir.y < -0.9 && state.velocity.y < jumpSpeed) {
-          state.velocity.y = jumpSpeed;
-        }
+        // Grounded Jump along _gravUp!
+        clampMinVelUp(state, _gravUp, 14.5);
         ctx.audio?.playJump(false);
         state.grounded = false;
         state.coyoteTimer = 0;
       } else if (this.zipCooldown <= 0) {
-        // AGGRESSIVE ARM-OVER-ARM VERTICAL UP-ZIP (Right -> Left -> Right!)
+        // AGGRESSIVE ARM-OVER-ARM GRAVITY-UP ZIP (Right -> Left -> Right!)
         const hand = this.nextZipHand;
-        if (this.findDirectionalZipAnchor(ctx, new THREE.Vector3(0, 1, 0), hand, _bestAnchor)) {
-          state.velocity.y = Math.max(state.velocity.y * 0.25 + 33, 33);
-          // Slight forward pull so climbing feels athletic and controllable
+        if (this.findDirectionalZipAnchor(ctx, _gravUp, hand, _bestAnchor)) {
+          setVelUp(state, _gravUp, Math.max(getVelUp(state, _gravUp) * 0.25 + 33, 33));
           if (hasWish) {
             state.velocity.addScaledVector(_wishDir, 5.5);
           }
@@ -326,10 +332,9 @@ export class WebSwingMode implements MovementMode {
         this.leftWeb.active = false;
         this.rightWeb.active = false;
         this.wallRunning = false;
-        state.velocity.x = 0;
-        state.velocity.z = 0;
-        const gA = new THREE.Vector3(state.position.x - 1.4, state.position.y - 0.9, state.position.z - 0.8);
-        const gB = new THREE.Vector3(state.position.x + 1.4, state.position.y - 0.9, state.position.z - 0.8);
+        state.velocity.set(0, 0, 0);
+        const gA = state.position.clone().addScaledVector(_gravUp, -0.9).addScaledVector(_camRight, -1.4);
+        const gB = state.position.clone().addScaledVector(_gravUp, -0.9).addScaledVector(_camRight, 1.4);
         this.triggerZipFlash(gA, gB, 'both');
         ctx.audio?.playGroundCatch();
       } else if (this.zipCooldown <= 0) {
@@ -337,8 +342,8 @@ export class WebSwingMode implements MovementMode {
         this.rightWeb.active = false;
         this.wallRunning = false;
         const hand = this.nextZipHand;
-        if (this.findDirectionalZipAnchor(ctx, new THREE.Vector3(0, -1, 0), hand, _bestAnchor)) {
-          state.velocity.y = Math.min(state.velocity.y * 0.25 - 42, -44);
+        if (this.findDirectionalZipAnchor(ctx, state.gravityDir, hand, _bestAnchor)) {
+          setVelUp(state, _gravUp, Math.min(getVelUp(state, _gravUp) * 0.25 - 42, -44));
           this.triggerZipFlash(_bestAnchor, null, hand === 1 ? 'right' : 'left');
           this.nextZipHand = hand === 1 ? -1 : 1;
           this.zipCooldown = 0.28;
@@ -357,10 +362,10 @@ export class WebSwingMode implements MovementMode {
         this.leftWeb.active = false;
         this.rightWeb.active = false;
         this.wallRunning = false;
-        const speed = Math.max(state.horizontalSpeed + 12, 32);
-        state.velocity.x = zipDir.x * speed;
-        state.velocity.z = zipDir.z * speed;
-        state.velocity.y = Math.max(state.velocity.y, 5.0);
+        const curTang = getTangentVelocity(state, _gravUp, _horizVel);
+        const speed = Math.max(curTang + 12, 32);
+        const vUp = Math.max(getVelUp(state, _gravUp), 5.0);
+        state.velocity.copy(zipDir).multiplyScalar(speed).addScaledVector(_gravUp, vUp);
         state.grounded = false;
         this.triggerZipFlash(_bestAnchor, null, hand === 1 ? 'right' : 'left');
         this.nextZipHand = hand === 1 ? -1 : 1;
@@ -403,13 +408,14 @@ export class WebSwingMode implements MovementMode {
       }
 
       // High-speed swing-bottom whoosh!
-      if (this.prevVy < -2 && state.velocity.y >= 0 && state.speed > 26 && this.swingWhooshCooldown <= 0) {
+      const curVelUp = getVelUp(state, _gravUp);
+      if (this.prevVy < -2 && curVelUp >= 0 && state.speed > 26 && this.swingWhooshCooldown <= 0) {
         ctx.audio?.playWhoosh(Math.min(1.4, state.speed / 30));
         camera.addZoomKick(0.55);
         this.swingWhooshCooldown = 0.7;
       }
 
-      if (state.position.y < 3.2 && state.velocity.y < 0) {
+      if (state.gravityDir.y < -0.5 && state.position.y < 3.2 && curVelUp < 0) {
         if (this.leftWeb.active && this.leftWeb.ropeLength > SWING_MIN_ROPE + 2) {
           this.leftWeb.ropeLength -= 7.5 * dt;
         }
@@ -425,27 +431,21 @@ export class WebSwingMode implements MovementMode {
         state.velocity.multiplyScalar(Math.exp(-(state.speed - 60) * 0.01 * dt));
       }
     } else if (this.wallRunning) {
-      // --- DYNAMIC MULTI-DIRECTIONAL WALL-RUNNING (UP, DOWN, LATERAL) ---
+      // --- DYNAMIC MULTI-DIRECTIONAL WALL-RUNNING (relative to _gravUp!) ---
       const wn = this.activeWallNormal;
-      _wallRight.crossVectors(_upAxis, wn).normalize();
+      _wallRight.crossVectors(_gravUp, wn);
+      if (_wallRight.lengthSq() > 1e-5) _wallRight.normalize();
 
-      // Remove velocity pointing out of or into the wall plane
       const vDotN = state.velocity.dot(wn);
       state.velocity.addScaledVector(wn, -vDotN);
 
-      // Map Left Stick cleanly onto the 2D wall plane:
-      //  - Forward stick (moveY > 0) = sprint UP the wall (or along wall direction if moving laterally)
-      //  - Back stick (moveY < 0)    = sprint DOWN the wall!
-      //  - Sideways stick (moveX)    = curve laterally across the facade!
       _wallWish.set(0, 0, 0);
       if (hasWish) {
-        // Lateral component along wall
         const lateral = _wishDir.dot(_wallRight);
-        // Up/Down component: pushing forward climbs up, pulling back runs down
         const vertical = input.moveY;
         _wallWish
           .addScaledVector(_wallRight, lateral)
-          .addScaledVector(_upAxis, vertical);
+          .addScaledVector(_gravUp, vertical);
         if (_wallWish.lengthSq() > 1) _wallWish.normalize();
 
         const curSpeed = state.speed;
@@ -453,21 +453,17 @@ export class WebSwingMode implements MovementMode {
         state.velocity.lerp(_wallWish.clone().multiplyScalar(targetSpeed), 1 - Math.exp(-6.5 * dt));
         targetLean = THREE.MathUtils.clamp(-lateral * 0.85, -1, 1);
       } else {
-        // Gentle gravity slide down the wall when stick is neutral
         state.velocity.addScaledVector(_gravityVec, 0.35 * dt);
         state.velocity.multiplyScalar(Math.exp(-0.6 * dt));
       }
 
-      // Gentle inward wall-hug velocity so capsule stays seated on facade
       state.velocity.addScaledVector(wn, -2.5 * dt);
 
-      // Rhythmic wall-run footsteps
       if (state.speed > 7 && this.wallStepTimer <= 0) {
         ctx.audio?.playWallStep();
         this.wallStepTimer = Math.max(0.11, 0.24 - state.speed * 0.004);
       }
 
-      // Wall-adherence probe: check if wall is still beside us; if we crested a roof -> Auto-Vault!
       _wallProbeDir.copy(wn).negate();
       const stillOnWall = world.raycast(
         state.position,
@@ -478,29 +474,28 @@ export class WebSwingMode implements MovementMode {
       );
 
       if (!stillOnWall) {
-        if (state.velocity.y > 4.0) {
-          // Rooftop Crest Auto-Vault! Pop up and forward cleanly onto the roof
-          state.velocity.y = Math.max(state.velocity.y * 0.5, 10.5);
+        const vUp = getVelUp(state, _gravUp);
+        if (vUp > 4.0) {
+          setVelUp(state, _gravUp, Math.max(vUp * 0.5, 10.5));
           state.velocity.addScaledVector(wn, -10.0);
           camera.addZoomKick(0.65);
           ctx.audio?.playWhoosh(0.95);
         }
         this.wallRunning = false;
       } else {
-        // Keep normal synced if running onto a slightly angled facade
-        if (Math.abs(_wallProbeHit.normal.y) < 0.35) {
+        if (Math.abs(_wallProbeHit.normal.dot(_gravUp)) < 0.35) {
           this.activeWallNormal.copy(_wallProbeHit.normal);
         }
         this.wallCoyoteTimer = 0.18;
       }
     } else if (state.grounded) {
-      // Momentum-preserving rooftop / street run
+      // Momentum-preserving run on ANY gravity-aligned floor, wall, or inverted ceiling!
       const runSpeed = 18.0;
-      const horizSpeed = state.horizontalSpeed;
+      const horizSpeed = getTangentVelocity(state, _gravUp, _horizVel);
+      const vUp = getVelUp(state, _gravUp);
 
       if (hasWish) {
         if (horizSpeed > 1.5) {
-          _horizVel.set(state.velocity.x, 0, state.velocity.z);
           const nextSpeed =
             horizSpeed < runSpeed
               ? Math.min(runSpeed, horizSpeed + 34 * dt)
@@ -508,46 +503,41 @@ export class WebSwingMode implements MovementMode {
           _targetHoriz.copy(_wishDir).multiplyScalar(nextSpeed);
           _horizVel.lerp(_targetHoriz, 1 - Math.exp(-9 * dt));
           if (_horizVel.lengthSq() > 0.001) _horizVel.setLength(nextSpeed);
-          state.velocity.x = _horizVel.x;
-          state.velocity.z = _horizVel.z;
         } else {
-          state.velocity.addScaledVector(_wishDir, 38 * dt);
+          _horizVel.addScaledVector(_wishDir, 38 * dt);
         }
         targetLean = input.moveX * 0.45;
       } else {
-        const decel = Math.exp(-8.0 * dt);
-        state.velocity.x *= decel;
-        state.velocity.z *= decel;
+        _horizVel.multiplyScalar(Math.exp(-8.0 * dt));
       }
 
+      state.velocity.copy(_horizVel).addScaledVector(_gravUp, vUp);
       state.velocity.addScaledVector(_gravityVec, dt);
     } else {
-      // Free airborne + HIGH-POWER L3 DIVE-BOMB!
+      // Free airborne + HIGH-POWER L3 DIVE-BOMB along `state.gravityDir`!
       state.velocity.addScaledVector(_gravityVec, dt);
 
       if (diving && state.gravityScale > 0) {
-        // Aggressive Spider-Man 2 Dive-Bomb: instant downward snap + fierce acceleration + downward camera tilt!
+        const vUp = getVelUp(state, _gravUp);
         if (input.actions.dive.justPressed) {
-          state.velocity.y = Math.min(state.velocity.y - 16, -24);
+          setVelUp(state, _gravUp, Math.min(vUp - 16, -24));
           camera.addZoomKick(0.85);
           ctx.audio?.playWhoosh(1.25);
         }
         state.velocity.addScaledVector(state.gravityDir, 95 * dt);
-        if (state.velocity.y < -78) state.velocity.y = -78;
+        if (getVelUp(state, _gravUp) < -78) setVelUp(state, _gravUp, -78);
         if (Math.abs(input.lookY) < 0.15) {
           camera.nudgePitch(0.88, 5.5, dt);
         }
       }
 
       if (hasWish) {
-        const horizSpeed = state.horizontalSpeed;
+        const horizSpeed = getTangentVelocity(state, _gravUp, _horizVel);
+        const vUp = getVelUp(state, _gravUp);
         if (horizSpeed > 4.0) {
-          // Subtle air-nudge only — turning around in mid-air requires a web or wall-kick!
-          _horizVel.set(state.velocity.x, 0, state.velocity.z);
           _targetHoriz.copy(_wishDir).multiplyScalar(horizSpeed);
           _horizVel.lerp(_targetHoriz, 1 - Math.exp(-0.42 * dt)).setLength(horizSpeed);
-          state.velocity.x = _horizVel.x;
-          state.velocity.z = _horizVel.z;
+          state.velocity.copy(_horizVel).addScaledVector(_gravUp, vUp);
         } else {
           state.velocity.addScaledVector(_wishDir, 6.5 * dt);
         }
@@ -555,11 +545,11 @@ export class WebSwingMode implements MovementMode {
       }
     }
 
-    this.prevVy = state.velocity.y;
+    this.prevVy = getVelUp(state, _gravUp);
 
-    // 10. Integrate Position & Enforce Dual Pendulum Constraints + Swept CollisionWorld
+    // 10. Integrate Position & Enforce Dual Pendulum Constraints + Gravity-Aware Swept CollisionWorld
     const wasGrounded = state.grounded;
-    const preVy = state.velocity.y;
+    const preVy = getVelUp(state, _gravUp);
     const preSpeed = state.speed;
     _prevPos.copy(state.position);
     state.position.addScaledVector(state.velocity, dt);
@@ -575,34 +565,20 @@ export class WebSwingMode implements MovementMode {
       state.radius,
       state.halfHeight,
       _capsuleRes,
+      ColliderFlags.SOLID,
+      _gravUp,
     );
     state.position.copy(_capsuleRes.position);
 
-    const minFloorY = state.halfHeight + state.radius;
-    if (state.position.y < minFloorY) {
-      state.position.y = minFloorY;
-      _capsuleRes.grounded = true;
-      _capsuleRes.groundNormal.set(0, 1, 0);
-    }
-
-    state.grounded = _capsuleRes.grounded;
-    state.groundNormal.copy(_capsuleRes.groundNormal);
-    state.wallHit = _capsuleRes.wallHit;
-    state.wallNormal.copy(_capsuleRes.wallNormal);
-    state.ceilingHit = _capsuleRes.ceilingHit;
+    applyWorldBoundsAndContacts(state, _capsuleRes, _gravUp);
 
     if (!wasGrounded && state.grounded && preVy < -4) {
       ctx.audio?.playLand(-preVy, false);
       this.wallRunning = false;
     }
 
-    if (state.grounded) {
-      const vn = state.velocity.dot(state.groundNormal);
-      if (vn < 0) state.velocity.addScaledVector(state.groundNormal, -vn);
-    }
-
     // Seamless Wall-Run entry + impact wall-coyote grace for aggressive wall-kicks!
-    if (state.wallHit && Math.abs(state.wallNormal.y) < 0.35) {
+    if (state.wallHit && Math.abs(state.wallNormal.dot(_gravUp)) < 0.35) {
       const vWall = state.velocity.dot(state.wallNormal);
       if (vWall < 0) state.velocity.addScaledVector(state.wallNormal, -vWall);
 
@@ -617,16 +593,11 @@ export class WebSwingMode implements MovementMode {
         (preSpeed > 4.5 || hasWish)
       ) {
         this.wallRunning = true;
-        // Convert part of incoming wall-impact energy into upward/along-wall run speed!
-        if (Math.abs(vWall) > 6 && state.velocity.y > -6) {
-          state.velocity.y += Math.min(10, Math.abs(vWall) * 0.45);
+        if (Math.abs(vWall) > 6 && getVelUp(state, _gravUp) > -6) {
+          state.velocity.addScaledVector(_gravUp, Math.min(10, Math.abs(vWall) * 0.45));
         }
         ctx.audio?.playWallStep();
       }
-    }
-
-    if (state.ceilingHit && state.velocity.y > 0) {
-      state.velocity.y = 0;
     }
 
     // 11. Line-of-Sight Web-Break
@@ -789,6 +760,13 @@ export class WebSwingMode implements MovementMode {
     this.flashTimer = 0.16;
   }
 
+  /**
+   * 3D Gravity-Aware Swing Anchor Resolver:
+   * Searches all SWINGABLE geometry located "above" the player along `_gravUp`!
+   * - Normal gravity: attaches to skyscraper walls/tops above you.
+   * - Inverted gravity (+Y): attaches cleanly to the FLOOR & building undersides!
+   * - Sideways gravity (+X): attaches cleanly to perpendicular skyscrapers!
+   */
   private findSideSwingAnchor(
     ctx: ModeContext,
     side: -1 | 1,
@@ -799,7 +777,7 @@ export class WebSwingMode implements MovementMode {
 
     _queryMin.set(
       p.x - SWING_SEARCH_RADIUS,
-      p.y + 3,
+      p.y - SWING_SEARCH_RADIUS,
       p.z - SWING_SEARCH_RADIUS,
     );
     _queryMax.set(
@@ -814,30 +792,35 @@ export class WebSwingMode implements MovementMode {
     let found = false;
     this.bestColliderId = -1;
 
-    const targetX = p.x + _camForward.x * 26 + _camRight.x * side * 14;
-    const targetZ = p.z + _camForward.z * 26 + _camRight.z * side * 14;
+    _idealSwingPt
+      .copy(p)
+      .addScaledVector(_camForward, 26)
+      .addScaledVector(_camRight, side * 14)
+      .addScaledVector(_gravUp, 18);
 
     for (let i = 0; i < _queryResults.length; i++) {
       const col = _queryResults[i];
       if (col.kind !== 'box') continue;
 
-      const idealY = Math.min(col.max.y - 2.0, Math.max(col.min.y + 6, p.y + 18));
-      if (idealY < p.y + 4.5) continue;
-
       _candidatePt.set(
-        Math.max(col.min.x, Math.min(targetX, col.max.x)),
-        idealY,
-        Math.max(col.min.z, Math.min(targetZ, col.max.z)),
+        Math.max(col.min.x, Math.min(_idealSwingPt.x, col.max.x)),
+        Math.max(col.min.y, Math.min(_idealSwingPt.y, col.max.y)),
+        Math.max(col.min.z, Math.min(_idealSwingPt.z, col.max.z)),
       );
 
       _toCand.subVectors(_candidatePt, p);
       const dist = _toCand.length();
       if (dist < SWING_MIN_DIST || dist > SWING_MAX_DIST) continue;
 
-      const horizLen = Math.hypot(_toCand.x, _toCand.z);
-      if (horizLen < 2) continue;
-      const forwardDot =
-        (_toCand.x * _camForward.x + _toCand.z * _camForward.z) / horizLen;
+      // Anchor must be meaningfully "above" the player along `_gravUp` (unless in Zero-G!)
+      const heightAbove = _toCand.dot(_gravUp);
+      if (state.gravityScale > 0.05 && heightAbove < 4.0) continue;
+
+      _planeDelta.copy(_toCand).addScaledVector(_gravUp, -heightAbove);
+      const planeLen = _planeDelta.length();
+      if (planeLen < 2.0) continue;
+
+      const forwardDot = _planeDelta.dot(_camForward) / planeLen;
       if (forwardDot < 0.08) continue;
 
       _losDir.copy(_toCand).divideScalar(dist);
@@ -848,11 +831,10 @@ export class WebSwingMode implements MovementMode {
         continue;
       }
 
-      const sideDot =
-        (_toCand.x * _camRight.x + _toCand.z * _camRight.z) / horizLen;
+      const sideDot = _planeDelta.dot(_camRight) / planeLen;
       const sideScore = sideDot * side;
       const distScore = 1 - Math.abs(dist - 34) / 52;
-      const heightScore = Math.min(1, (_candidatePt.y - p.y) / 24);
+      const heightScore = Math.min(1, Math.max(0, heightAbove) / 24);
 
       const score = forwardDot * 2.0 + sideScore * 1.45 + distScore * 1.2 + heightScore * 0.7;
       if (score > bestScore) {

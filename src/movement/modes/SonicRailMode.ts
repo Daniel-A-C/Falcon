@@ -1,6 +1,13 @@
 import * as THREE from 'three';
-import { createCapsuleResult } from '../../physics/Collider';
+import { ColliderFlags, createCapsuleResult } from '../../physics/Collider';
 import type { GrindRail, HomingTarget, RailSample } from '../../physics/CollisionWorld';
+import {
+  applyWorldBoundsAndContacts,
+  clampMinVelUp,
+  getGravityUp,
+  getTangentVelocity,
+  getVelUp,
+} from '../GravityFrame';
 import type { ModeContext, MovementMode } from '../MovementMode';
 
 // Zero-GC scratch vectors
@@ -16,6 +23,7 @@ const _railPos = new THREE.Vector3();
 const _railTan = new THREE.Vector3();
 const _railRight = new THREE.Vector3();
 const _toTarget = new THREE.Vector3();
+const _gravUp = new THREE.Vector3(0, 1, 0);
 const _upAxis = new THREE.Vector3(0, 1, 0);
 const _capsuleRes = createCapsuleResult();
 const _railSample: RailSample = {
@@ -184,17 +192,11 @@ export class SonicRailMode implements MovementMode {
       state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
     }
 
-    // 2. Camera-relative wish direction & 3D aim direction
-    camera.getForwardXZ(_camForward);
-    camera.getRightXZ(_camRight);
-    const cosPitch = Math.cos(camera.pitch);
-    _camAim3D
-      .set(
-        -Math.sin(camera.yaw) * cosPitch,
-        -Math.sin(camera.pitch),
-        -Math.cos(camera.yaw) * cosPitch,
-      )
-      .normalize();
+    // 2. Camera-relative wish direction & 3D aim direction in current 3D gravity frame!
+    getGravityUp(state, _gravUp);
+    camera.getForwardInGravityPlane(_camForward);
+    camera.getRightInGravityPlane(_camRight);
+    camera.getAimDirection3D(_camAim3D);
 
     _wishDir
       .set(0, 0, 0)
@@ -362,11 +364,7 @@ export class SonicRailMode implements MovementMode {
       if (state.coyoteTimer > 0) {
         this.chargingSpin = false;
         this.rolling = false;
-        const jumpSpeed = 16.0;
-        state.velocity.addScaledVector(state.gravityDir, -jumpSpeed);
-        if (state.gravityDir.y < -0.9 && state.velocity.y < jumpSpeed) {
-          state.velocity.y = jumpSpeed;
-        }
+        clampMinVelUp(state, _gravUp, 16.0);
         state.grounded = false;
         state.coyoteTimer = 0;
         state.jumpBufferTimer = 0;
@@ -416,10 +414,10 @@ export class SonicRailMode implements MovementMode {
         targetLean = input.moveX * 0.65;
       } else {
         const cruiseSpeed = 28.0 + this.getComboSpeedBonus() * 0.65;
-        const horizSpeed = state.horizontalSpeed;
+        const horizSpeed = getTangentVelocity(state, _gravUp, _horizVel);
+        const vUp = getVelUp(state, _gravUp);
         if (hasWish) {
           if (horizSpeed > 1.5) {
-            _horizVel.set(state.velocity.x, 0, state.velocity.z);
             const nextSpeed =
               horizSpeed < cruiseSpeed
                 ? Math.min(cruiseSpeed, horizSpeed + 48 * dt)
@@ -427,30 +425,26 @@ export class SonicRailMode implements MovementMode {
             _targetHoriz.copy(_wishDir).multiplyScalar(nextSpeed);
             _horizVel.lerp(_targetHoriz, 1 - Math.exp(-7.5 * dt));
             if (_horizVel.lengthSq() > 0.001) _horizVel.setLength(nextSpeed);
-            state.velocity.x = _horizVel.x;
-            state.velocity.z = _horizVel.z;
           } else {
-            state.velocity.addScaledVector(_wishDir, 54 * dt);
+            _horizVel.addScaledVector(_wishDir, 54 * dt);
           }
           targetLean = input.moveX * 0.55;
         } else {
-          const decel = Math.exp(-7.5 * dt);
-          state.velocity.x *= decel;
-          state.velocity.z *= decel;
+          _horizVel.multiplyScalar(Math.exp(-7.5 * dt));
         }
+        state.velocity.copy(_horizVel).addScaledVector(_gravUp, vUp);
       }
       state.velocity.addScaledVector(_gravityVec, dt);
     } else if (!state.grounded) {
       // Committed Air Physics (low passive air control — use Air-Spin & Homing to redirect!)
       state.velocity.addScaledVector(_gravityVec, dt);
       if (hasWish) {
-        const horizSpeed = state.horizontalSpeed;
+        const horizSpeed = getTangentVelocity(state, _gravUp, _horizVel);
+        const vUp = getVelUp(state, _gravUp);
         if (horizSpeed > 3.0) {
-          _horizVel.set(state.velocity.x, 0, state.velocity.z);
           _targetHoriz.copy(_wishDir).multiplyScalar(horizSpeed);
           _horizVel.lerp(_targetHoriz, 1 - Math.exp(-0.42 * dt)).setLength(horizSpeed);
-          state.velocity.x = _horizVel.x;
-          state.velocity.z = _horizVel.z;
+          state.velocity.copy(_horizVel).addScaledVector(_gravUp, vUp);
         } else {
           state.velocity.addScaledVector(_wishDir, 4.5 * dt);
         }
@@ -458,7 +452,7 @@ export class SonicRailMode implements MovementMode {
       }
     }
 
-    // 10. Swept Sub-Stepped Collision
+    // 10. Gravity-Aware Swept Sub-Stepped Collision
     _prevPos.copy(state.position);
     state.position.addScaledVector(state.velocity, dt);
     world.moveAndResolveCapsule(
@@ -467,35 +461,12 @@ export class SonicRailMode implements MovementMode {
       state.radius,
       state.halfHeight,
       _capsuleRes,
+      ColliderFlags.SOLID,
+      _gravUp,
     );
     state.position.copy(_capsuleRes.position);
 
-    const minFloorY = state.halfHeight + state.radius;
-    if (state.position.y < minFloorY) {
-      state.position.y = minFloorY;
-      _capsuleRes.grounded = true;
-      _capsuleRes.groundNormal.set(0, 1, 0);
-    }
-
-    state.grounded = _capsuleRes.grounded;
-    state.groundNormal.copy(_capsuleRes.groundNormal);
-    state.wallHit = _capsuleRes.wallHit;
-    state.wallNormal.copy(_capsuleRes.wallNormal);
-    state.ceilingHit = _capsuleRes.ceilingHit;
-
-    if (state.grounded) {
-      const vn = state.velocity.dot(state.groundNormal);
-      if (vn < 0) state.velocity.addScaledVector(state.groundNormal, -vn);
-    }
-
-    if (state.wallHit && Math.abs(state.wallNormal.y) < 0.35) {
-      const vInto = state.velocity.dot(state.wallNormal);
-      if (vInto < 0) state.velocity.addScaledVector(state.wallNormal, -vInto);
-    }
-
-    if (state.ceilingHit && state.velocity.y > 0) {
-      state.velocity.y = 0;
-    }
+    applyWorldBoundsAndContacts(state, _capsuleRes, _gravUp);
 
     // 11. Auto-Snap onto Nearby Spline Grind Rail!
     if (

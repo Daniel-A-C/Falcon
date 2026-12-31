@@ -5,6 +5,10 @@ import {
   createRaycastHit,
 } from '../../physics/Collider';
 import { stepBaseLocomotion } from '../BaseLocomotion';
+import {
+  applyWorldBoundsAndContacts,
+  getGravityUp,
+} from '../GravityFrame';
 import type { ModeContext, MovementMode } from '../MovementMode';
 
 // Zero-GC scratch vectors
@@ -18,6 +22,7 @@ const _toAnchor = new THREE.Vector3();
 const _rayOrigin = new THREE.Vector3();
 const _prevPos = new THREE.Vector3();
 const _proxDir = new THREE.Vector3();
+const _gravUp = new THREE.Vector3(0, 1, 0);
 const _capsuleRes = createCapsuleResult();
 const _rayHit = createRaycastHit();
 const _proxHit = createRaycastHit();
@@ -125,9 +130,10 @@ export class WingsuitMode implements MovementMode {
     this.proxWhooshCooldown = Math.max(0, this.proxWhooshCooldown - dt);
     this.jukeRollImpulse *= Math.exp(-7.0 * dt);
 
-    camera.getForwardXZ(_camForward);
-    camera.getRightXZ(_camRight);
-    camera.camera.getWorldDirection(_camAimDir);
+    getGravityUp(state, _gravUp);
+    camera.getForwardInGravityPlane(_camForward);
+    camera.getRightInGravityPlane(_camRight);
+    camera.getAimDirection3D(_camAimDir);
 
     // 1. Long-range 185m pinpoint R1 Grapple probe
     _rayOrigin.copy(camera.camera.position);
@@ -419,7 +425,7 @@ export class WingsuitMode implements MovementMode {
       }
     }
 
-    // 7. Integrate & Swept Sub-Stepped CollisionWorld Resolve
+    // 7. Gravity-Aware Integrate & Swept Sub-Stepped CollisionWorld Resolve
     _prevPos.copy(state.position);
     state.position.addScaledVector(state.velocity, dt);
     world.moveAndResolveCapsule(
@@ -428,25 +434,16 @@ export class WingsuitMode implements MovementMode {
       state.radius,
       state.halfHeight,
       _capsuleRes,
+      ColliderFlags.SOLID,
+      _gravUp,
     );
     state.position.copy(_capsuleRes.position);
 
-    const minFloorY = state.halfHeight + state.radius;
-    if (state.position.y < minFloorY) {
-      state.position.y = minFloorY;
-      _capsuleRes.grounded = true;
-      _capsuleRes.groundNormal.set(0, 1, 0);
-    }
-
-    state.grounded = _capsuleRes.grounded;
-    state.groundNormal.copy(_capsuleRes.groundNormal);
-    state.wallHit = _capsuleRes.wallHit;
-    state.wallNormal.copy(_capsuleRes.wallNormal);
-    state.ceilingHit = _capsuleRes.ceilingHit;
+    applyWorldBoundsAndContacts(state, _capsuleRes, _gravUp);
 
     if (state.grounded) {
       if (this.gliding || this.parachuting) {
-        ctx.audio?.playLand(Math.abs(state.velocity.y), false);
+        ctx.audio?.playLand(state.speed, false);
       }
       this.gliding = false;
       this.parachuting = false;
@@ -454,13 +451,9 @@ export class WingsuitMode implements MovementMode {
       this.transitionTimer = 0;
       this.grappleActive = false;
       state.tetherActive = false;
-      const vn = state.velocity.dot(state.groundNormal);
-      if (vn < 0) state.velocity.addScaledVector(state.groundNormal, -vn);
     }
 
     if (state.wallHit) {
-      const vWall = state.velocity.dot(state.wallNormal);
-      if (vWall < 0) state.velocity.addScaledVector(state.wallNormal, -vWall);
       if (this.gliding && state.horizontalSpeed > 3) {
         this.flightYaw = Math.atan2(-state.velocity.x, -state.velocity.z);
       }

@@ -1,42 +1,59 @@
 import * as THREE from 'three';
-import { createCapsuleResult } from '../physics/Collider';
+import { ColliderFlags, createCapsuleResult } from '../physics/Collider';
+import {
+  applyWorldBoundsAndContacts,
+  clampMinVelUp,
+  getGravityUp,
+  getTangentVelocity,
+} from './GravityFrame';
 import type { ModeContext } from './MovementMode';
 
+// Reusable scratch vectors (zero per-frame GC allocation)
 const _camForward = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
 const _wishDir = new THREE.Vector3();
+const _gravUp = new THREE.Vector3();
+const _tangentVel = new THREE.Vector3();
+const _targetTangent = new THREE.Vector3();
 const _prevPos = new THREE.Vector3();
 const _capsuleRes = createCapsuleResult();
 
 export interface BaseLocomotionTuning {
+  maxGroundSpeed?: number;
   walkSpeed?: number;
   groundAccel?: number;
+  groundFriction?: number;
   airAccel?: number;
+  airDrag?: number;
   jumpSpeed?: number;
   coyoteDuration?: number;
   jumpBufferDuration?: number;
 }
 
 /**
- * Clean, responsive walking/running + jump + coyote time + jump buffering baseline.
- * Respects persistent global `state.gravityDir` and `state.gravityScale` (Zero-G),
- * and serves as the shared locomotion core that individual modes can extend or override.
+ * Shared 3D-gravity-native base third-person locomotion used by default/placeholder modes
+ * and future modes. Works identically on floors, vertical walls, diagonals, inverted ceilings,
+ * and Zero-G!
  */
 export function stepBaseLocomotion(
   dt: number,
   ctx: ModeContext,
   tuning: BaseLocomotionTuning = {},
 ): void {
+  if (dt <= 0) return;
+
   const { state, input, camera, world } = ctx;
+  const maxGroundSpeed = tuning.maxGroundSpeed ?? tuning.walkSpeed ?? 13.5;
+  const groundAccel = tuning.groundAccel ?? 58;
+  const groundFriction = tuning.groundFriction ?? 11;
+  const airAccel = tuning.airAccel ?? 12;
+  const airDrag = tuning.airDrag ?? 0.25;
+  const jumpSpeed = tuning.jumpSpeed ?? 12.2;
+  const coyoteDuration = tuning.coyoteDuration ?? 0.13;
+  const jumpBufferDuration = tuning.jumpBufferDuration ?? 0.13;
 
-  const walkSpeed = tuning.walkSpeed ?? 13.5;
-  const groundAccel = tuning.groundAccel ?? 12;
-  const airAccel = tuning.airAccel ?? 3.5;
-  const jumpSpeed = tuning.jumpSpeed ?? 12.0;
-  const coyoteDuration = tuning.coyoteDuration ?? 0.12;
-  const jumpBufferDuration = tuning.jumpBufferDuration ?? 0.12;
+  getGravityUp(state, _gravUp);
 
-  // Coyote & jump buffer timers
   if (state.grounded) {
     state.coyoteTimer = coyoteDuration;
   } else {
@@ -49,9 +66,8 @@ export function stepBaseLocomotion(
     state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
   }
 
-  // Camera-relative horizontal wish direction
-  camera.getForwardXZ(_camForward);
-  camera.getRightXZ(_camRight);
+  camera.getForwardInGravityPlane(_camForward);
+  camera.getRightInGravityPlane(_camRight);
   _wishDir
     .set(0, 0, 0)
     .addScaledVector(_camForward, input.moveY)
@@ -60,37 +76,36 @@ export function stepBaseLocomotion(
     _wishDir.normalize();
   }
 
-  const targetVx = _wishDir.x * walkSpeed;
-  const targetVz = _wishDir.z * walkSpeed;
-  const rate = state.grounded ? groundAccel : airAccel;
-  const blend = 1 - Math.exp(-rate * dt);
+  const hasMoveInput = _wishDir.lengthSq() > 0.001;
 
-  // Preserve higher momentum in air if already moving faster than walkSpeed
-  const currentHorizSpeed = Math.hypot(state.velocity.x, state.velocity.z);
-  if (state.grounded || currentHorizSpeed <= walkSpeed + 1 || _wishDir.lengthSq() < 0.01) {
-    state.velocity.x += (targetVx - state.velocity.x) * blend;
-    state.velocity.z += (targetVz - state.velocity.z) * blend;
+  if (state.grounded) {
+    getTangentVelocity(state, _gravUp, _tangentVel);
+    if (hasMoveInput) {
+      _targetTangent.copy(_wishDir).multiplyScalar(maxGroundSpeed);
+      const blend = 1 - Math.exp((-groundAccel / maxGroundSpeed) * dt);
+      _tangentVel.lerp(_targetTangent, blend);
+    } else {
+      const damping = Math.exp(-groundFriction * dt);
+      _tangentVel.multiplyScalar(damping);
+    }
+    const vUp = state.velocity.dot(_gravUp);
+    state.velocity.copy(_tangentVel).addScaledVector(_gravUp, vUp);
   } else {
-    // Gentle air steering without scrubbing high momentum
-    state.velocity.x += _wishDir.x * walkSpeed * airAccel * 0.25 * dt;
-    state.velocity.z += _wishDir.z * walkSpeed * airAccel * 0.25 * dt;
+    if (hasMoveInput) {
+      state.velocity.addScaledVector(_wishDir, airAccel * dt);
+    }
+    state.velocity.multiplyScalar(Math.exp(-airDrag * dt));
   }
 
-  // Jump (respects coyote time, jump buffer, and global gravity up-vector)
+  // Jump opposite current global gravityDir
   if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
-    // Launch opposite to gravity direction
-    state.velocity.addScaledVector(state.gravityDir, -jumpSpeed);
-    // If standard downward gravity, ensure crisp minimum upward speed
-    if (state.gravityDir.y < -0.9 && state.velocity.y < jumpSpeed) {
-      state.velocity.y = jumpSpeed;
-    }
-    ctx.audio?.playJump(false);
+    clampMinVelUp(state, _gravUp, jumpSpeed);
     state.grounded = false;
     state.coyoteTimer = 0;
     state.jumpBufferTimer = 0;
   }
 
-  // Apply persistent global gravity
+  // Persistent global gravity (0 in Zero-G)
   if (state.gravityScale > 0) {
     state.velocity.addScaledVector(
       state.gravityDir,
@@ -98,7 +113,7 @@ export function stepBaseLocomotion(
     );
   }
 
-  // Integrate & swept sub-stepped resolve against CollisionWorld
+  // Integrate & resolve against 3D gravity-oriented capsule
   _prevPos.copy(state.position);
   state.position.addScaledVector(state.velocity, dt);
   world.moveAndResolveCapsule(
@@ -107,35 +122,16 @@ export function stepBaseLocomotion(
     state.radius,
     state.halfHeight,
     _capsuleRes,
+    ColliderFlags.SOLID,
+    _gravUp,
   );
   state.position.copy(_capsuleRes.position);
 
-  const minFloorY = state.halfHeight + state.radius;
-  if (state.position.y < minFloorY) {
-    state.position.y = minFloorY;
-    _capsuleRes.grounded = true;
-    _capsuleRes.groundNormal.set(0, 1, 0);
-  }
+  applyWorldBoundsAndContacts(state, _capsuleRes, _gravUp);
 
-  state.grounded = _capsuleRes.grounded;
-  state.groundNormal.copy(_capsuleRes.groundNormal);
-  state.wallHit = _capsuleRes.wallHit;
-  state.wallNormal.copy(_capsuleRes.wallNormal);
-  state.ceilingHit = _capsuleRes.ceilingHit;
-
-  // Cancel velocity moving into ground or ceiling
-  if (state.grounded) {
-    const vn = state.velocity.dot(state.groundNormal);
-    if (vn < 0) {
-      state.velocity.addScaledVector(state.groundNormal, -vn);
-    }
-  }
-  if (state.ceilingHit && state.velocity.y > 0) {
-    state.velocity.y = 0;
-  }
-
-  // Smooth facing yaw along input wish or velocity
-  if (_wishDir.lengthSq() > 0.04) {
+  if (hasMoveInput) {
     state.facingYaw = Math.atan2(-_wishDir.x, -_wishDir.z);
+  } else if (state.horizontalSpeed > 0.8) {
+    state.facingYaw = Math.atan2(-state.velocity.x, -state.velocity.z);
   }
 }

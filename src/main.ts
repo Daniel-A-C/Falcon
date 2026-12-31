@@ -28,7 +28,7 @@ const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'blink', {
+const controller = new MovementController(playerState, modes, 'gravity-shift', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);
@@ -59,7 +59,7 @@ const engine = new Engine(
         momentumCam.snapBehind(playerState.position, playerState.facingYaw);
       }
 
-      shell.updateDynamicWorld(simDt);
+      shell.updateDynamicWorld(simDt, playerState.gravityDir, playerState.gravityScale);
       controller.fixedUpdate(simDt, realDt, input, momentumCam, shell.world, soundEngine);
       if (playerState.burstPending) {
         shell.spawnBurst(playerState.burstPos, playerState.burstColor, playerState.burstScale);
@@ -82,6 +82,8 @@ const engine = new Engine(
             velocity: playerState.velocity,
             facingYaw: playerState.facingYaw,
             bankFactor: 0,
+            gravityDir: playerState.gravityDir,
+            gravityScale: playerState.gravityScale,
           },
           shell.world,
         );
@@ -132,6 +134,10 @@ const engine = new Engine(
         playerState.blinkLaunchDir,
         playerState.warpAnchorActive,
         playerState.warpAnchorPos,
+        playerState.gravityAimActive,
+        playerState.gravityAimDir,
+        playerState.gravityDir,
+        playerState.gravityScale,
       );
       shell.render();
     },
