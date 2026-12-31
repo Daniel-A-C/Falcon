@@ -358,10 +358,244 @@ export class SceneShell {
     }
 
     // =========================================================================
+    // ZONE 4 — ORANGE ZONE: Mirror's Edge Parkour Courtyard (EAST)
+    // Vault hurdles, slide-under bars, parallel wall-run alley, chimney shaft & rooftops
+    // =========================================================================
+    this.addZoneBorder(110, 52, 114, 84, '#f97316');
+
+    const parkourWhiteMat = new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
+      roughness: 0.45,
+      metalness: 0.1,
+    });
+    const parkourOrangeMat = new THREE.MeshStandardMaterial({
+      color: '#f97316',
+      emissive: '#c2410c',
+      emissiveIntensity: 0.45,
+      roughness: 0.38,
+    });
+
+    const addParkourBox = (
+      x: number,
+      y: number,
+      z: number,
+      wx: number,
+      hy: number,
+      dz: number,
+      mat: THREE.Material,
+    ): void => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(wx, hy, dz), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.scene.add(m);
+      this.world.addBoxCenterSize(
+        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(wx, hy, dz),
+        ColliderFlags.SOLID | ColliderFlags.SWINGABLE,
+      );
+    };
+
+    // 1. Vault & Slide-Under Hurdle Lane (runs East along z = 28 from x = 62 -> 148)
+    const hurdleXs = [68, 92, 116, 140];
+    for (const hx of hurdleXs) {
+      // 1.4m Mirror Orange auto-vault barrier
+      addParkourBox(hx, 0.7, 28, 1.4, 1.4, 8, parkourOrangeMat);
+    }
+    const slideBarXs = [80, 104, 128];
+    for (const sx of slideBarXs) {
+      // Slide-under overhead beam (bottom at y = 1.35m -> slide cleanly underneath!)
+      addParkourBox(sx, 2.35, 28, 1.6, 2.0, 8, parkourWhiteMat);
+      addParkourBox(sx, 1.5, 24.1, 1.2, 3.0, 0.6, parkourOrangeMat);
+      addParkourBox(sx, 1.5, 31.9, 1.2, 3.0, 0.6, parkourOrangeMat);
+    }
+
+    // 2. Parallel Wall-Run Corridor (tightened 6.5m inner gap for crisp wall-to-wall kicks!)
+    addParkourBox(94, 7, 51.75, 44, 14, 2.0, parkourWhiteMat);
+    addParkourBox(94, 7, 60.25, 44, 14, 2.0, parkourWhiteMat);
+    // Orange Runner's Vision stripes along wall faces (offset 0.08m outward — zero Z-fighting!)
+    const stripeA = new THREE.Mesh(new THREE.BoxGeometry(42, 0.7, 0.16), parkourOrangeMat);
+    stripeA.position.set(94, 5.5, 52.83);
+    this.scene.add(stripeA);
+    const stripeB = new THREE.Mesh(new THREE.BoxGeometry(42, 0.7, 0.16), parkourOrangeMat);
+    stripeB.position.set(94, 5.5, 59.17);
+    this.scene.add(stripeB);
+    // Entry & exit decks flanking the wall-run corridor
+    addParkourBox(64, 2.0, 56, 12, 4.0, 14, parkourWhiteMat);
+    addParkourBox(124, 3.5, 56, 12, 7.0, 14, parkourWhiteMat);
+
+    // 3. Vertical Chimney Shaft (tight 5.2m inner gap, 24m tall — snappy back-and-forth wall-kicks!)
+    addParkourBox(149.0, 12, 52, 2.2, 24, 12, parkourWhiteMat);
+    addParkourBox(156.4, 12, 52, 2.2, 24, 12, parkourWhiteMat);
+    // Upper lookout deck at top of chimney (y = 22.5m)
+    addParkourBox(152.7, 23.0, 65, 14, 1.8, 12, parkourOrangeMat);
+
+    // 4. Stepped Rooftop Flow Course (tight 3.5m jumpable gaps -> Jump, Ledge-Grab, Climb-Up or Vault!)
+    addParkourBox(72, 1.25, 78, 10, 2.5, 10, parkourWhiteMat);
+    addParkourBox(85.5, 2.5, 78, 10, 5.0, 10, parkourOrangeMat);
+    addParkourBox(99.0, 3.75, 78, 10, 7.5, 10, parkourWhiteMat);
+    addParkourBox(112.5, 5.0, 78, 10, 10.0, 10, parkourOrangeMat);
+
+    // 5. Parkour Interactables Wing: Ladders, Vertical Poles, Swing Bars, Hanging Ropes & Springboards!
+    let nextInteractId = 1;
+    const poleMat = new THREE.MeshStandardMaterial({
+      color: '#fb923c',
+      emissive: '#c2410c',
+      emissiveIntensity: 0.35,
+      metalness: 0.65,
+      roughness: 0.25,
+    });
+    const ropeMat = new THREE.MeshStandardMaterial({
+      color: '#f59e0b',
+      emissive: '#b45309',
+      emissiveIntensity: 0.3,
+      roughness: 0.75,
+    });
+
+    // Helper: Orange Ladder visual + interactable
+    const addLadder = (
+      x: number,
+      z: number,
+      minY: number,
+      maxY: number,
+      normalX: number,
+      normalZ: number,
+    ): void => {
+      const h = maxY - minY;
+      const midY = minY + h * 0.5;
+      const sideX = -normalZ * 0.42;
+      const sideZ = normalX * 0.42;
+      for (const s of [-1, 1]) {
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, h, 8), poleMat);
+        rail.position.set(x + sideX * s + normalX * 0.08, midY, z + sideZ * s + normalZ * 0.08);
+        this.scene.add(rail);
+      }
+      const rungs = Math.floor(h / 0.55);
+      for (let r = 1; r <= rungs; r++) {
+        const rung = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.07, 0.07), poleMat);
+        rung.position.set(x + normalX * 0.08, minY + r * 0.55, z + normalZ * 0.08);
+        if (Math.abs(normalX) > 0.5) rung.rotation.y = Math.PI / 2;
+        this.scene.add(rung);
+      }
+      this.world.addParkourInteractable({
+        kind: 'ladder',
+        id: nextInteractId++,
+        x,
+        z,
+        minY,
+        maxY,
+        normalX,
+        normalZ,
+        width: 1.0,
+      });
+    };
+
+    // Ladders on the exit deck (z = 49 side) and tall rooftop (z = 73 side)
+    addLadder(124, 48.95, 0, 7.0, 0, -1);
+    addLadder(112.5, 72.95, 0, 10.0, 0, -1);
+
+    // 2 Vertical 360° Climb / Slide Poles (between hurdle lane and wall-run deck)
+    for (const [px, pz, ph] of [
+      [66, 40, 13.0],
+      [76, 40, 13.0],
+    ] as const) {
+      const poleMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, ph, 12), poleMat);
+      poleMesh.position.set(px, ph * 0.5, pz);
+      poleMesh.castShadow = true;
+      this.scene.add(poleMesh);
+      this.world.addParkourInteractable({
+        kind: 'pole',
+        id: nextInteractId++,
+        x: px,
+        z: pz,
+        minY: 0,
+        maxY: ph,
+        radius: 0.18,
+      });
+    }
+
+    // Springboard -> 3-Bar Horizontal Swing-Bar Gauntlet -> Mid Deck -> 2 Hanging Ropes -> High Deck (along z = 16!)
+    const addSpringboard = (
+      x: number,
+      y: number,
+      z: number,
+      launchX: number,
+      launchY: number,
+      launchZ: number,
+    ): void => {
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 2.6), parkourOrangeMat);
+      pad.position.set(x, y + 0.14, z);
+      pad.rotation.z = 0.18;
+      this.scene.add(pad);
+      this.world.addParkourInteractable({
+        kind: 'springboard',
+        id: nextInteractId++,
+        x,
+        y,
+        z,
+        radius: 1.65,
+        launchX,
+        launchY,
+        launchZ,
+      });
+    };
+
+    // Springboard at x = 64, z = 16 launching up & east into Swing-Bar 1!
+    addSpringboard(64, 0, 16, 13.5, 16.5, 0);
+
+    // 3 Horizontal Swing Bars (bars run along Z so you swing East along +X!)
+    for (const bx of [74, 86, 98]) {
+      const barY = 6.2;
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 5.2, 10), poleMat);
+      bar.rotation.x = Math.PI / 2;
+      bar.position.set(bx, barY, 16);
+      this.scene.add(bar);
+      // Support posts flanking the bar
+      addParkourBox(bx, barY * 0.5, 13.2, 0.45, barY + 0.5, 0.45, parkourWhiteMat);
+      addParkourBox(bx, barY * 0.5, 18.8, 0.45, barY + 0.5, 0.45, parkourWhiteMat);
+      this.world.addParkourInteractable({
+        kind: 'swing-bar',
+        id: nextInteractId++,
+        x: bx,
+        y: barY,
+        z: 16,
+        axisX: 0,
+        axisZ: 1,
+        halfLength: 2.5,
+      });
+    }
+
+    // Mid-course landing deck at x = 110, z = 16 (height 5.5m)
+    addParkourBox(110, 2.75, 16, 9, 5.5, 9, parkourWhiteMat);
+
+    // Overhead Gantry + 2 Hanging Swinging/Climbable Ropes spanning x = 122 & x = 134!
+    addParkourBox(128, 14.4, 16, 28, 0.8, 1.0, parkourWhiteMat);
+    addParkourBox(114.5, 7.2, 16, 0.8, 14.4, 0.8, parkourWhiteMat);
+    addParkourBox(141.5, 7.2, 16, 0.8, 14.4, 0.8, parkourWhiteMat);
+    for (const rx of [122, 134]) {
+      const ropeLen = 10.5;
+      const ropeMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, ropeLen, 8),
+        ropeMat,
+      );
+      ropeMesh.position.set(rx, 14.0 - ropeLen * 0.5, 16);
+      this.scene.add(ropeMesh);
+      this.world.addParkourInteractable({
+        kind: 'rope',
+        id: nextInteractId++,
+        anchorX: rx,
+        anchorY: 14.0,
+        anchorZ: 16,
+        length: ropeLen,
+      });
+    }
+
+    // Final High Orange Finish Deck at x = 148, z = 16 (height 8.5m)
+    addParkourBox(148, 4.25, 16, 10, 8.5, 10, parkourOrangeMat);
+
+    // =========================================================================
     // CORDONED FUTURE ZONE PADS (cleanly mapped, zero clutter)
     // =========================================================================
-    // Orange Zone — Parkour Courtyard (East)
-    this.addZoneBorder(110, 52, 110, 80, '#f97316');
     // Indigo Zone — Sonic Rails & Orbs (South-East)
     this.addZoneBorder(110, 145, 110, 76, '#6366f1');
     // Magenta / Wildcard Zone — Gravity / Kart / Gel / Rocket / Dig (South)

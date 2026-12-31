@@ -23,6 +23,58 @@ export interface ThermalUpdraft {
   readonly liftAccel: number;
 }
 
+export type ParkourInteractable =
+  | {
+      readonly kind: 'ladder';
+      readonly id: number;
+      readonly x: number;
+      readonly z: number;
+      readonly minY: number;
+      readonly maxY: number;
+      readonly normalX: number;
+      readonly normalZ: number;
+      readonly width: number;
+    }
+  | {
+      readonly kind: 'pole';
+      readonly id: number;
+      readonly x: number;
+      readonly z: number;
+      readonly minY: number;
+      readonly maxY: number;
+      readonly radius: number;
+    }
+  | {
+      readonly kind: 'swing-bar';
+      readonly id: number;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+      /** Unit axis along the bar (e.g. (0,0,1) for a bar running along Z so you swing along X). */
+      readonly axisX: number;
+      readonly axisZ: number;
+      readonly halfLength: number;
+    }
+  | {
+      readonly kind: 'rope';
+      readonly id: number;
+      readonly anchorX: number;
+      readonly anchorY: number;
+      readonly anchorZ: number;
+      readonly length: number;
+    }
+  | {
+      readonly kind: 'springboard';
+      readonly id: number;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+      readonly radius: number;
+      readonly launchX: number;
+      readonly launchY: number;
+      readonly launchZ: number;
+    };
+
 /**
  * Custom lightweight 3D collision & spatial query world.
  * Uses a 2D XZ spatial hash grid for fast, zero-dependency static geometry queries
@@ -33,6 +85,7 @@ export class CollisionWorld {
   private readonly grid = new Map<string, Collider[]>();
   private readonly colliders: Collider[] = [];
   private readonly thermals: ThermalUpdraft[] = [];
+  private readonly parkourInteractables: ParkourInteractable[] = [];
   private nextId = 1;
 
   // Scratch state for zero-GC hot paths
@@ -276,6 +329,14 @@ export class CollisionWorld {
 
   public addThermalUpdraft(thermal: ThermalUpdraft): void {
     this.thermals.push(thermal);
+  }
+
+  public addParkourInteractable(item: ParkourInteractable): void {
+    this.parkourInteractables.push(item);
+  }
+
+  public getParkourInteractables(): readonly ParkourInteractable[] {
+    return this.parkourInteractables;
   }
 
   /** Returns the total upward lift acceleration (m/s^2) at `pos` from any overlapping thermal column. */

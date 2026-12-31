@@ -28,7 +28,7 @@ const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'wingsuit', {
+const controller = new MovementController(playerState, modes, 'parkour', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);

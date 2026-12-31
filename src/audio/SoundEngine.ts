@@ -347,6 +347,25 @@ export class SoundEngine {
     this.tone(ctx, 'triangle', 494, 784, 0.22, 0.07, now + 0.03);
   }
 
+  public playVault(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Crisp Mirror's Edge hand-plant + upward spring whoosh
+    this.tone(ctx, 'triangle', 170, 90, 0.06, 0.18, now);
+    this.tone(ctx, 'triangle', 310, 640, 0.11, 0.16, now + 0.02);
+    this.noiseBurst(ctx, 2000, 0.09, 0.12, now + 0.01);
+  }
+
+  public playDash(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Punchy Ghostrunner micro-dash burst
+    this.tone(ctx, 'sawtooth', 240, 680, 0.12, 0.14, now);
+    this.noiseBurst(ctx, 2800, 0.12, 0.18, now);
+  }
+
   public dispose(): void {
     window.removeEventListener('pointerdown', this.unlock);
     window.removeEventListener('keydown', this.unlock);

@@ -54,6 +54,7 @@ export class MomentumCamera {
   private currentFov: number;
   private currentRoll = 0;
   private zoomKick = 0;
+  private quickTurnRemaining = 0;
   private initialized = false;
 
   private readonly focusPos = new THREE.Vector3();
@@ -113,6 +114,11 @@ export class MomentumCamera {
     this.yaw += diff * expDecay(rate, dt);
   }
 
+  /** Triggers a snappy Mirror's Edge 180-degree camera whip-pan (~0.14s). */
+  public triggerQuickTurn(): void {
+    this.quickTurnRemaining += Math.PI;
+  }
+
   public getZoomKick(): number {
     return this.zoomKick;
   }
@@ -126,6 +132,7 @@ export class MomentumCamera {
     this.currentFov = this.baseFov;
     this.currentRoll = 0;
     this.zoomKick = 0;
+    this.quickTurnRemaining = 0;
     this.initialized = true;
   }
 
@@ -139,7 +146,13 @@ export class MomentumCamera {
       this.snapBehind(target.position, target.facingYaw);
     }
 
-    // 1. Orbit input (mouse delta vs right stick rate)
+    // 1. Orbit input (mouse delta vs right stick rate) + 180-deg Quick-Turn whip-pan
+    if (this.quickTurnRemaining > 0.001) {
+      const step = Math.min(this.quickTurnRemaining, (Math.PI / 0.14) * dt);
+      this.yaw += step;
+      this.quickTurnRemaining -= step;
+    }
+
     if (input.lookIsDelta) {
       this.yaw -= input.lookX;
       this.pitch -= input.lookY;

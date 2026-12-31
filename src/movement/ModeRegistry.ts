@@ -1,4 +1,5 @@
 import { stepBaseLocomotion } from './BaseLocomotion';
+import { ParkourMode } from './modes/ParkourMode';
 import { SkateSkiMode } from './modes/SkateSkiMode';
 import { WebSwingMode } from './modes/WebSwingMode';
 import { WingsuitMode } from './modes/WingsuitMode';
@@ -46,16 +47,7 @@ export function createDefaultModes(): MovementMode[] {
     new WebSwingMode(),
     new SkateSkiMode(),
     new WingsuitMode(),
-    createPlaceholderMode({
-      id: 'parkour',
-      name: 'Parkour',
-      shortName: 'Parkour',
-      bank: 0,
-      faceSlot: 3,
-      color: '#f97316',
-      accentColor: '#fdba74',
-      controls: { primary: 'Vault', secondary: 'Slide', utility: 'Turn' },
-    }),
+    new ParkourMode(),
 
     // --- LEFT BANK (Stick Left) ---
     createPlaceholderMode({
