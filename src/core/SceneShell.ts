@@ -19,6 +19,8 @@ export class SceneShell {
   private readonly playerVisorMat: THREE.MeshStandardMaterial;
   private readonly castHandMat: THREE.MeshStandardMaterial;
   private readonly castHandMesh: THREE.Mesh;
+  private readonly leftHandMat: THREE.MeshStandardMaterial;
+  private readonly leftHandMesh: THREE.Mesh;
 
   private readonly trailPoints: Float32Array;
   private readonly trailGeo: THREE.BufferGeometry;
@@ -26,11 +28,16 @@ export class SceneShell {
   private readonly trailMaxPoints = 40;
   private trailCount = 0;
 
-  // Cross-mode / swing tether visual beam + anchor marker
+  // Dual-hand tether visual beams + anchor markers
   private readonly tetherPositions = new Float32Array(6);
   private readonly tetherGeo: THREE.BufferGeometry;
   private readonly tetherLine: THREE.Line;
   private readonly tetherAnchorMesh: THREE.Mesh;
+
+  private readonly leftTetherPositions = new Float32Array(6);
+  private readonly leftTetherGeo: THREE.BufferGeometry;
+  private readonly leftTetherLine: THREE.Line;
+  private readonly leftTetherAnchorMesh: THREE.Mesh;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -47,13 +54,13 @@ export class SceneShell {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0f172a');
-    this.scene.fog = new THREE.FogExp2('#0f172a', 0.0024);
+    this.scene.fog = new THREE.FogExp2('#0f172a', 0.0017);
 
     this.camera = new THREE.PerspectiveCamera(
       65,
       window.innerWidth / window.innerHeight,
       0.1,
-      900,
+      1400,
     );
 
     this.world = new CollisionWorld(20);
@@ -76,8 +83,8 @@ export class SceneShell {
     sun.shadow.bias = -0.0005;
     this.scene.add(sun);
 
-    // Base Ground Slab (800 x 800m)
-    const groundGeo = new THREE.PlaneGeometry(800, 800);
+    // Base Ground Slab (1200 x 1200m, thick 8m slab for bulletproof anti-tunneling)
+    const groundGeo = new THREE.PlaneGeometry(1200, 1200);
     const groundMat = new THREE.MeshStandardMaterial({
       color: '#172033',
       roughness: 0.9,
@@ -89,18 +96,17 @@ export class SceneShell {
     this.scene.add(ground);
 
     this.world.addBox(
-      new THREE.Vector3(-400, -2, -400),
-      new THREE.Vector3(400, 0, 400),
+      new THREE.Vector3(-600, -8, -600),
+      new THREE.Vector3(600, 0, 600),
       ColliderFlags.SOLID | ColliderFlags.SKATABLE,
     );
 
-    const grid = new THREE.GridHelper(800, 120, '#334155', '#1e293b');
+    const grid = new THREE.GridHelper(1200, 150, '#334155', '#1e293b');
     grid.position.y = 0.02;
     this.scene.add(grid);
 
     // =========================================================================
-    // ZONE 1 — CYAN ZONE: Expanded Tribes Rolling Hills & Blue Ramp Basin (WEST)
-    // Completely clear of the skyscraper towers!
+    // ZONE 1 — CYAN ZONE: Existing Tribes Hills + NEW Mega Alpine Basin (WEST)
     // =========================================================================
     this.addZoneBorder(-145, -25, 240, 260, '#06b6d4');
 
@@ -110,8 +116,12 @@ export class SceneShell {
       metalness: 0.14,
       flatShading: true,
     });
-    // Expanded 200m x 220m Tribes-style rolling hills & deep valleys (x: -250..-50, z: -135..+85)
-    this.addRollingHillsMesh(-250, -135, 200, 220, 36, 40, tribesHillHeight, hillMat);
+    // Existing 200m x 220m rolling hills (kept intact!)
+    this.addRollingHillsMesh(-250, -135, 200, 220, 36, 40, tribesHillHeight, hillMat, 22);
+
+    // NEW Mega Alpine Tribes Basin right next to it (x: -520..-255, z: -260..+110, 35m-56m peaks!)
+    this.addZoneBorder(-387.5, -75, 280, 390, '#38bdf8');
+    this.addRollingHillsMesh(-520, -260, 265, 370, 36, 44, megaAlpineHillHeight, hillMat, 54);
 
     // Blue ramp & half-pipe lane along the eastern edge of the Cyan basin
     const rampMat = new THREE.MeshStandardMaterial({
@@ -130,46 +140,119 @@ export class SceneShell {
     this.addCurvedHillMesh(-36, 12, buildWaveHillProfile(), waveMat);
 
     // =========================================================================
-    // ZONE 2 — RED ZONE: Web-Swinging Skyline District (NORTH-EAST)
+    // ZONE 2 — RED ZONE: Expanded Varied Web-Swinging Skyline (NORTH-EAST)
     // =========================================================================
-    this.addZoneBorder(95, -85, 120, 140, '#ef4444');
+    this.addZoneBorder(145, -135, 240, 260, '#ef4444');
 
-    const towerMat = new THREE.MeshStandardMaterial({
-      color: '#2b2433',
-      roughness: 0.6,
-      metalness: 0.25,
-    });
+    const towerMats = [
+      new THREE.MeshStandardMaterial({ color: '#272230', roughness: 0.62, metalness: 0.24 }),
+      new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.55, metalness: 0.3 }),
+      new THREE.MeshStandardMaterial({ color: '#31232b', roughness: 0.68, metalness: 0.18 }),
+    ];
     const redTrimMat = new THREE.MeshStandardMaterial({
       color: '#ef4444',
       emissive: '#991b1b',
       emissiveIntensity: 0.45,
       roughness: 0.4,
     });
-    const towerSpecs: Array<[number, number, number, number]> = [
-      [56, 30, -34, 8],
-      [92, 42, -40, 9],
-      [130, 36, -32, 8],
-      [62, 46, -84, 10],
-      [104, 54, -92, 10],
-      [138, 38, -88, 9],
-      [82, 44, -132, 9],
-      [122, 48, -136, 9],
+
+    // [x, z, widthX, height, depthZ, matIdx, steppedTopHeight?]
+    const towerSpecs: Array<[number, number, number, number, number, number, number?]> = [
+      // Front avenue (near spawn)
+      [42, -32, 14, 38, 14, 0],
+      [82, -36, 18, 52, 14, 1, 14],
+      [126, -32, 16, 44, 18, 2],
+      [172, -38, 20, 62, 16, 0, 16],
+      [220, -34, 16, 46, 16, 1],
+      // Second avenue (wide swinging canyon)
+      [48, -86, 16, 56, 18, 1, 14],
+      [94, -92, 22, 68, 18, 0, 18],
+      [142, -88, 16, 50, 22, 2],
+      [190, -94, 20, 76, 18, 1, 16],
+      [234, -88, 16, 54, 16, 0],
+      // Third avenue (tallest skyline core)
+      [52, -144, 18, 64, 16, 2],
+      [102, -150, 20, 82, 20, 1, 20],
+      [154, -146, 22, 60, 18, 0],
+      [204, -152, 18, 72, 20, 2, 16],
+      [244, -144, 16, 52, 18, 1],
+      // Far North skyline
+      [64, -204, 18, 54, 18, 0],
+      [116, -210, 22, 74, 18, 2, 16],
+      [168, -206, 18, 66, 20, 1],
+      [220, -210, 20, 58, 18, 0],
+      // Tighter side-alley towers for dual-web canyon slingshots
+      [70, -118, 12, 42, 12, 2],
+      [166, -118, 12, 48, 12, 1],
     ];
-    for (const [x, h, z, w] of towerSpecs) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), towerMat);
+
+    for (const [x, z, wx, h, dz, matIdx, stepH] of towerSpecs) {
+      const mat = towerMats[matIdx % towerMats.length];
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(wx, h, dz), mat);
       mesh.position.set(x, h / 2, z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.scene.add(mesh);
 
-      // Crimson roof trim strip to visually identify the Red Swing Zone
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.7, w + 0.3), redTrimMat);
-      cap.position.set(x, h - 0.35, z);
-      this.scene.add(cap);
+      // Crimson facade trim band strictly BELOW roof (y = h - 1.1, height 0.7 -> top at h - 0.75)
+      // Zero coplanar faces -> zero Z-fighting!
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(wx + 0.35, 0.7, dz + 0.35),
+        redTrimMat,
+      );
+      trim.position.set(x, h - 1.1, z);
+      this.scene.add(trim);
 
       this.world.addBoxCenterSize(
         new THREE.Vector3(x, h / 2, z),
-        new THREE.Vector3(w, h, w),
+        new THREE.Vector3(wx, h, dz),
+        ColliderFlags.SOLID | ColliderFlags.SWINGABLE,
+      );
+
+      // Optional stepped upper penthouse tier for visual variety & multi-level anchors
+      if (stepH && stepH > 0) {
+        const sw = wx * 0.58;
+        const sd = dz * 0.58;
+        const stepY = h + stepH / 2;
+        const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(sw, stepH, sd), mat);
+        stepMesh.position.set(x, stepY, z);
+        stepMesh.castShadow = true;
+        stepMesh.receiveShadow = true;
+        this.scene.add(stepMesh);
+
+        const stepTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(sw + 0.3, 0.55, sd + 0.3),
+          redTrimMat,
+        );
+        stepTrim.position.set(x, h + stepH - 0.9, z);
+        this.scene.add(stepTrim);
+
+        this.world.addBoxCenterSize(
+          new THREE.Vector3(x, stepY, z),
+          new THREE.Vector3(sw, stepH, sd),
+          ColliderFlags.SOLID | ColliderFlags.SWINGABLE,
+        );
+      }
+    }
+
+    // Overhead Crimson sky-bridges connecting towers for under-arch & dual-web swinging
+    const bridgeSpecs: Array<[number, number, number, number, number, number]> = [
+      [62, 26, -34, 24, 2.2, 5.0],
+      [149, 34, -35, 26, 2.4, 5.5],
+      [118, 40, -90, 28, 2.4, 5.5],
+      [77, 46, -147, 30, 2.4, 5.5],
+      [179, 44, -149, 30, 2.4, 5.5],
+    ];
+    for (const [x, y, z, w, h, d] of bridgeSpecs) {
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), redTrimMat);
+      bridge.position.set(x, y, z);
+      bridge.castShadow = true;
+      bridge.receiveShadow = true;
+      this.scene.add(bridge);
+
+      this.world.addBoxCenterSize(
+        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(w, h, d),
         ColliderFlags.SOLID | ColliderFlags.SWINGABLE,
       );
     }
@@ -177,14 +260,14 @@ export class SceneShell {
     // =========================================================================
     // CORDONED FUTURE ZONE PADS (cleanly mapped, zero clutter)
     // =========================================================================
-    // Blue Zone — Wingsuit / Aerial Launch (North)
-    this.addZoneBorder(2, -110, 56, 90, '#3b82f6');
+    // Blue Zone — Wingsuit / Aerial Launch (Far North)
+    this.addZoneBorder(-10, -155, 60, 110, '#3b82f6');
     // Orange Zone — Parkour Courtyard (East)
-    this.addZoneBorder(95, 42, 100, 74, '#f97316');
+    this.addZoneBorder(110, 52, 110, 80, '#f97316');
     // Indigo Zone — Sonic Rails & Orbs (South-East)
-    this.addZoneBorder(95, 126, 100, 70, '#6366f1');
+    this.addZoneBorder(110, 145, 110, 76, '#6366f1');
     // Magenta / Wildcard Zone — Gravity / Kart / Gel / Rocket / Dig (South)
-    this.addZoneBorder(2, 92, 76, 96, '#ec4899');
+    this.addZoneBorder(-5, 105, 86, 100, '#ec4899');
 
     // =========================================================================
     // PLAYER STAND-IN RIG (with cross-mode casting hand accent)
@@ -216,10 +299,10 @@ export class SceneShell {
     visor.position.set(0, 0.35, -0.34);
     this.playerMesh.add(visor);
 
-    // Right casting hand indicator (flashes cross-mode ability color, e.g. Red when grappling!)
+    // Right & Left casting hand indicators (flash cross-mode or active web color!)
     this.castHandMat = new THREE.MeshStandardMaterial({
-      color: '#06b6d4',
-      emissive: '#06b6d4',
+      color: '#ef4444',
+      emissive: '#ef4444',
       emissiveIntensity: 0.4,
       roughness: 0.25,
     });
@@ -229,6 +312,19 @@ export class SceneShell {
     );
     this.castHandMesh.position.set(0.52, 0.05, -0.2);
     this.playerMesh.add(this.castHandMesh);
+
+    this.leftHandMat = new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      emissive: '#ef4444',
+      emissiveIntensity: 0.4,
+      roughness: 0.25,
+    });
+    this.leftHandMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 10, 10),
+      this.leftHandMat,
+    );
+    this.leftHandMesh.position.set(-0.52, 0.05, -0.2);
+    this.playerMesh.add(this.leftHandMesh);
 
     this.scene.add(this.playerMesh);
 
@@ -271,6 +367,27 @@ export class SceneShell {
     this.tetherAnchorMesh.visible = false;
     this.scene.add(this.tetherAnchorMesh);
 
+    // Left-hand tether line + anchor node for dual-web swinging
+    this.leftTetherGeo = new THREE.BufferGeometry();
+    this.leftTetherGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(this.leftTetherPositions, 3),
+    );
+    this.leftTetherLine = new THREE.Line(
+      this.leftTetherGeo,
+      new THREE.LineBasicMaterial({ color: '#ef4444', linewidth: 2 }),
+    );
+    this.leftTetherLine.visible = false;
+    this.leftTetherLine.frustumCulled = false;
+    this.scene.add(this.leftTetherLine);
+
+    this.leftTetherAnchorMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 12, 12),
+      new THREE.MeshBasicMaterial({ color: '#ef4444' }),
+    );
+    this.leftTetherAnchorMesh.visible = false;
+    this.scene.add(this.leftTetherAnchorMesh);
+
     window.addEventListener('resize', this.handleResize);
   }
 
@@ -280,6 +397,8 @@ export class SceneShell {
     this.playerVisorMat.emissive.set(accentHex);
     this.castHandMat.color.set(colorHex);
     this.castHandMat.emissive.set(colorHex);
+    this.leftHandMat.color.set(colorHex);
+    this.leftHandMat.emissive.set(colorHex);
     (this.trailLine.material as THREE.LineBasicMaterial).color.set(accentHex);
   }
 
@@ -293,30 +412,36 @@ export class SceneShell {
     tetherActive: boolean,
     tetherAnchor: THREE.Vector3,
     tetherColor: string,
+    leftTetherActive: boolean,
+    leftTetherAnchor: THREE.Vector3,
+    leftTetherColor: string,
     modeColor: string,
   ): void {
     this.playerMesh.position.copy(position);
 
-    // Tuck low during Frictionless Ski + forward lunge & subtle stretch on Skate Push!
-    const scaleY = 1 - crouch * 0.26 + pushKickPulse * 0.14;
-    const scaleXZ = 1 + crouch * 0.1 + pushKickPulse * 0.12;
+    const scaleY = 1 - Math.min(0.4, crouch * 0.26) + pushKickPulse * 0.14;
+    const scaleXZ = 1 + Math.min(0.15, crouch * 0.1) + pushKickPulse * 0.12;
     this.playerMesh.scale.set(scaleXZ, scaleY, scaleXZ);
-    this.playerMesh.position.y -= crouch * 0.2;
+    this.playerMesh.position.y -= Math.min(0.3, crouch * 0.2);
 
     this.playerMesh.rotation.order = 'YXZ';
     this.playerMesh.rotation.y = facingYaw;
     this.playerMesh.rotation.z = -lean * 0.34;
-    this.playerMesh.rotation.x = crouch * 0.18 - pushKickPulse * 0.32;
+    // Allow steep nose-down pitch during aggressive L3 Dive-Bomb!
+    this.playerMesh.rotation.x = Math.min(1.15, crouch * 0.45) - pushKickPulse * 0.32;
 
-    // Cross-mode casting hand flashes the tether's signature color (e.g. Crimson Red in Cyan mode!)
+    const upAxis = new THREE.Vector3(0, 1, 0);
+
+    // Right hand tether
     if (tetherActive) {
       this.castHandMat.color.set(tetherColor);
       this.castHandMat.emissive.set(tetherColor);
       this.castHandMat.emissiveIntensity = 1.4;
       this.castHandMesh.scale.setScalar(1.35);
 
-      const handWorld = new THREE.Vector3(0.52, 0.05, -0.2);
-      handWorld.applyAxisAngle(new THREE.Vector3(0, 1, 0), facingYaw).add(position);
+      const handWorld = new THREE.Vector3(0.52, 0.05, -0.2)
+        .applyAxisAngle(upAxis, facingYaw)
+        .add(position);
 
       this.tetherPositions[0] = handWorld.x;
       this.tetherPositions[1] = handWorld.y;
@@ -337,6 +462,38 @@ export class SceneShell {
       this.castHandMesh.scale.setScalar(1.0);
       this.tetherLine.visible = false;
       this.tetherAnchorMesh.visible = false;
+    }
+
+    // Left hand tether
+    if (leftTetherActive) {
+      this.leftHandMat.color.set(leftTetherColor);
+      this.leftHandMat.emissive.set(leftTetherColor);
+      this.leftHandMat.emissiveIntensity = 1.4;
+      this.leftHandMesh.scale.setScalar(1.35);
+
+      const leftHandWorld = new THREE.Vector3(-0.52, 0.05, -0.2)
+        .applyAxisAngle(upAxis, facingYaw)
+        .add(position);
+
+      this.leftTetherPositions[0] = leftHandWorld.x;
+      this.leftTetherPositions[1] = leftHandWorld.y;
+      this.leftTetherPositions[2] = leftHandWorld.z;
+      this.leftTetherPositions[3] = leftTetherAnchor.x;
+      this.leftTetherPositions[4] = leftTetherAnchor.y;
+      this.leftTetherPositions[5] = leftTetherAnchor.z;
+      (this.leftTetherGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (this.leftTetherLine.material as THREE.LineBasicMaterial).color.set(leftTetherColor);
+      (this.leftTetherAnchorMesh.material as THREE.MeshBasicMaterial).color.set(leftTetherColor);
+      this.leftTetherAnchorMesh.position.copy(leftTetherAnchor);
+      this.leftTetherLine.visible = true;
+      this.leftTetherAnchorMesh.visible = true;
+    } else {
+      this.leftHandMat.color.set(modeColor);
+      this.leftHandMat.emissive.set(modeColor);
+      this.leftHandMat.emissiveIntensity = 0.4;
+      this.leftHandMesh.scale.setScalar(1.0);
+      this.leftTetherLine.visible = false;
+      this.leftTetherAnchorMesh.visible = false;
     }
 
     if (emitTrail) {
@@ -504,6 +661,7 @@ export class SceneShell {
     segZ: number,
     heightFn: (worldX: number, worldZ: number) => number,
     material: THREE.Material,
+    maxColorHeight = 22,
   ): void {
     this.world.addHeightfield(originX, originZ, sizeX, sizeZ, segX, segZ, heightFn);
 
@@ -512,19 +670,22 @@ export class SceneShell {
     const verts: number[] = [];
     const colors: number[] = [];
 
-    // Multi-tone blue elevation palette (deep valley navy -> electric cyan -> icy crest)
+    // Multi-tone blue elevation palette (deep valley navy -> electric cyan -> icy glacier crest)
     const cValley = new THREE.Color('#0c4a6e');
     const cMid = new THREE.Color('#0284c7');
     const cCrest = new THREE.Color('#38bdf8');
+    const cPeak = new THREE.Color('#bae6fd');
     const cAlt = new THREE.Color('#0369a1');
     const tmpColor = new THREE.Color();
 
     const pushColorForHeight = (y: number, checker: number): void => {
-      const t = Math.min(1, Math.max(0, y / 22));
-      if (t < 0.5) {
-        tmpColor.lerpColors(cValley, cMid, t * 2);
+      const t = Math.min(1, Math.max(0, y / maxColorHeight));
+      if (t < 0.45) {
+        tmpColor.lerpColors(cValley, cMid, t / 0.45);
+      } else if (t < 0.8) {
+        tmpColor.lerpColors(cMid, cCrest, (t - 0.45) / 0.35);
       } else {
-        tmpColor.lerpColors(cMid, cCrest, (t - 0.5) * 2);
+        tmpColor.lerpColors(cCrest, cPeak, (t - 0.8) / 0.2);
       }
       if (checker === 1) {
         tmpColor.lerp(cAlt, 0.16);
@@ -607,6 +768,29 @@ function tribesHillHeight(wx: number, wz: number): number {
     0.5 + 0.5 * Math.cos((wx - wz * 0.8) * 0.036);
 
   const height = (primaryWaves * 19.0 + secondaryRidges * 8.5) * envelope;
+  return Math.max(0, height);
+}
+
+/**
+ * Towering Mega Alpine Tribes Basin (x: -520..-255, z: -260..+110) with 35m-56m peaks
+ * and deep sweeping ski valleys for high-speed swing-to-ski experimentation.
+ */
+function megaAlpineHillHeight(wx: number, wz: number): number {
+  const u = (wx - -520) / 265;
+  const v = (wz - -260) / 370;
+  if (u <= 0 || u >= 1 || v <= 0 || v >= 1) return 0;
+
+  const edgeX = Math.sin(u * Math.PI);
+  const edgeZ = Math.sin(v * Math.PI);
+  const envelope = Math.pow(edgeX * edgeZ, 0.6);
+
+  const macroPeaks =
+    0.5 +
+    0.5 * Math.sin(wx * 0.032 + 1.1) * Math.cos(wz * 0.028 - 0.5);
+  const sweepingRidges =
+    0.5 + 0.5 * Math.sin((wx * 0.7 + wz * 0.9) * 0.024);
+
+  const height = (macroPeaks * 42.0 + sweepingRidges * 18.0) * envelope;
   return Math.max(0, height);
 }
 

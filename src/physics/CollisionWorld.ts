@@ -37,6 +37,9 @@ export class CollisionWorld {
   private readonly _rayEnd = new THREE.Vector3();
   private readonly _min = new THREE.Vector3();
   private readonly _max = new THREE.Vector3();
+  private readonly _stepStart = new THREE.Vector3();
+  private readonly _stepDelta = new THREE.Vector3();
+  private readonly _stepTarget = new THREE.Vector3();
 
   /** Minimum normal.y to classify a surface as walkable/skatable ground (~51 deg). */
   public readonly groundNormalMinY = 0.62;
@@ -403,6 +406,73 @@ export class CollisionWorld {
       if (!movedThisIter) break;
     }
 
+    return out;
+  }
+
+  /**
+   * Swept sub-stepped capsule movement from `startPos` to `endPos`.
+   * Prevents high-speed tunneling (150+ km/h swings, dives, and ski launches)
+   * through thin hill triangles, roofs, and the ground plane by sub-stepping
+   * whenever displacement exceeds `radius * 0.6`.
+   */
+  public moveAndResolveCapsule(
+    startPos: THREE.Vector3,
+    endPos: THREE.Vector3,
+    radius: number,
+    halfHeight: number,
+    out: CapsuleResult,
+    mask: ColliderFlagMask = ColliderFlags.SOLID,
+  ): CapsuleResult {
+    this._stepDelta.subVectors(endPos, startPos);
+    const totalDist = this._stepDelta.length();
+    const maxStep = Math.max(0.18, radius * 0.6);
+
+    if (totalDist <= maxStep) {
+      return this.resolveCapsule(endPos, radius, halfHeight, out, mask);
+    }
+
+    const steps = Math.min(10, Math.ceil(totalDist / maxStep));
+    this._stepDelta.divideScalar(steps);
+    this._stepStart.copy(startPos);
+
+    let anyGrounded = false;
+    let anyWall = false;
+    let anyCeiling = false;
+    const bestGroundNormal = new THREE.Vector3(0, 1, 0);
+    const lastWallNormal = new THREE.Vector3();
+    let totalHits = 0;
+
+    for (let s = 0; s < steps; s++) {
+      this._stepTarget.copy(this._stepStart).add(this._stepDelta);
+      this.resolveCapsule(this._stepTarget, radius, halfHeight, out, mask);
+      this._stepStart.copy(out.position);
+      totalHits += out.hitCount;
+
+      if (out.grounded) {
+        anyGrounded = true;
+        bestGroundNormal.copy(out.groundNormal);
+      }
+      if (out.wallHit) {
+        anyWall = true;
+        lastWallNormal.copy(out.wallNormal);
+      }
+      if (out.ceilingHit) {
+        anyCeiling = true;
+      }
+
+      // If we hit a surface solidly on an early sub-step, stop advancing along the blocked component
+      if (out.hitCount > 0 && out.grounded && this._stepDelta.y < 0) {
+        this._stepDelta.y = 0;
+      }
+    }
+
+    out.position.copy(this._stepStart);
+    out.grounded = anyGrounded;
+    if (anyGrounded) out.groundNormal.copy(bestGroundNormal);
+    out.wallHit = anyWall;
+    if (anyWall) out.wallNormal.copy(lastWallNormal);
+    out.ceilingHit = anyCeiling;
+    out.hitCount = totalHits;
     return out;
   }
 

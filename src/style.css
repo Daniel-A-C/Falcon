@@ -74,6 +74,22 @@ body.is-slowmo #slowmo-vignette {
   opacity: 1;
 }
 
+/* Kinetic radial speed lines at high velocity / launches */
+#speed-lines {
+  position: fixed;
+  inset: -12%;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(255, 255, 255, 0.22) 0deg 0.75deg,
+    transparent 0.75deg 9deg
+  );
+  -webkit-mask-image: radial-gradient(circle at center, transparent 44%, black 82%);
+  mask-image: radial-gradient(circle at center, transparent 44%, black 82%);
+  transition: opacity 90ms ease;
+}
+
 /* Minimal center grapple reticle */
 #reticle {
   position: fixed;

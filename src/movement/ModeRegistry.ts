@@ -1,5 +1,6 @@
 import { stepBaseLocomotion } from './BaseLocomotion';
 import { SkateSkiMode } from './modes/SkateSkiMode';
+import { WebSwingMode } from './modes/WebSwingMode';
 import type {
   FaceSlot,
   ModeBank,
@@ -41,16 +42,7 @@ function createPlaceholderMode(spec: PlaceholderSpec): MovementMode {
 export function createDefaultModes(): MovementMode[] {
   return [
     // --- CENTER BANK (Stick Neutral) ---
-    createPlaceholderMode({
-      id: 'web-swing',
-      name: 'Web Swing',
-      shortName: 'Swing',
-      bank: 0,
-      faceSlot: 0,
-      color: '#ef4444',
-      accentColor: '#fca5a5',
-      controls: { primary: 'Swing', secondary: 'Dive', utility: 'Zip' },
-    }),
+    new WebSwingMode(),
     new SkateSkiMode(),
     createPlaceholderMode({
       id: 'wingsuit',

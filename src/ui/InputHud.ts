@@ -29,6 +29,7 @@ export class InputHud {
   private readonly modeEl: HTMLElement | null;
   private readonly subStateEl: HTMLElement | null;
   private readonly reticleEl: HTMLElement | null;
+  private readonly speedLinesEl: HTMLElement | null;
   private readonly speedEl: HTMLElement | null;
   private readonly slowMoEl: HTMLElement | null;
   private readonly hintEl: HTMLElement | null;
@@ -49,6 +50,7 @@ export class InputHud {
     this.modeEl = document.querySelector<HTMLElement>('#hud-mode-name');
     this.subStateEl = document.querySelector<HTMLElement>('#hud-substate');
     this.reticleEl = document.querySelector<HTMLElement>('#reticle');
+    this.speedLinesEl = document.querySelector<HTMLElement>('#speed-lines');
     this.speedEl = document.querySelector<HTMLElement>('#hud-speed');
     this.slowMoEl = document.querySelector<HTMLElement>('#hud-slowmo');
     this.hintEl = document.querySelector<HTMLElement>('#hud-hint');
@@ -84,6 +86,7 @@ export class InputHud {
     subStateLabel = '',
     grappleReady = false,
     tetherActive = false,
+    zoomKick = 0,
   ): void {
     // 1. Active mode block & dynamic control labels
     if (mode.id !== this.lastModeId) {
@@ -113,10 +116,15 @@ export class InputHud {
       this.reticleEl.classList.toggle('is-tethered', tetherActive);
     }
 
-    // 2. Speedometer
+    // 2. Speedometer + kinetic speed lines
     if (this.speedEl) {
       const kmh = Math.round(speedMetersPerSec * 3.6);
       this.speedEl.textContent = `${kmh} KM/H`;
+    }
+    if (this.speedLinesEl) {
+      const speedAlpha = Math.min(0.65, Math.max(0, (speedMetersPerSec - 24) / 30));
+      const kickAlpha = Math.min(0.55, zoomKick * 0.45);
+      this.speedLinesEl.style.opacity = Math.max(speedAlpha, kickAlpha).toFixed(2);
     }
 
     // 3. Slow-Mo badge

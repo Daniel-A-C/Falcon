@@ -225,6 +225,110 @@ export class SoundEngine {
     this.tone(ctx, 'triangle', 380, 180, 0.07, 0.1, ctx.currentTime);
   }
 
+  public playWebShoot(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Retro "thwip" noise snap + taut line pitch pull
+    this.noiseBurst(ctx, 2600, 0.075, 0.18, now);
+    this.tone(ctx, 'triangle', 520, 220, 0.09, 0.16, now);
+  }
+
+  public playSwingLaunch(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'triangle', 260, 740, 0.16, 0.22, now);
+    this.tone(ctx, 'square', 390, 980, 0.11, 0.06, now + 0.02);
+  }
+
+  public playWebZip(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, 3000, 0.11, 0.16, now);
+    this.tone(ctx, 'sawtooth', 320, 860, 0.13, 0.14, now);
+  }
+
+  public playWebSnap(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Sharp percussive whip-snap when a web clips a building and breaks
+    this.noiseBurst(ctx, 3400, 0.06, 0.24, now);
+    this.tone(ctx, 'sawtooth', 420, 95, 0.09, 0.16, now);
+  }
+
+  public playReelTick(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Aggressive ratcheting retro reel-in pulse while holding R1
+    this.tone(ctx, 'square', 460, 740, 0.045, 0.09, now);
+    this.noiseBurst(ctx, 2100, 0.035, 0.08, now);
+  }
+
+  public playGroundCatch(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Tight dual-web ground snag brake thud
+    this.noiseBurst(ctx, 1800, 0.08, 0.18, now);
+    this.tone(ctx, 'triangle', 160, 55, 0.12, 0.24, now);
+  }
+
+  public playWhoosh(intensity = 1.0): void {
+    const ctx = this.readyCtx();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const dur = 0.22;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = Math.random() * 2 - 1;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.6;
+    filter.frequency.setValueAtTime(320, now);
+    filter.frequency.exponentialRampToValueAtTime(1600 * Math.min(1.5, intensity), now + dur * 0.45);
+    filter.frequency.exponentialRampToValueAtTime(260, now + dur);
+
+    const gain = ctx.createGain();
+    const peak = Math.min(0.28, 0.16 * intensity);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+  }
+
+  public playWallKick(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'triangle', 150, 52, 0.11, 0.26, now);
+    this.tone(ctx, 'triangle', 260, 620, 0.13, 0.18, now + 0.02);
+    this.playWhoosh(1.1);
+  }
+
+  public playWallStep(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'triangle', 135, 70, 0.045, 0.09, now);
+    this.noiseBurst(ctx, 1400, 0.035, 0.05, now);
+  }
+
   public dispose(): void {
     window.removeEventListener('pointerdown', this.unlock);
     window.removeEventListener('keydown', this.unlock);

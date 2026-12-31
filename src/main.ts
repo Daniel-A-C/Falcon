@@ -28,7 +28,7 @@ const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'skate-ski', {
+const controller = new MovementController(playerState, modes, 'web-swing', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);
@@ -91,7 +91,8 @@ const engine = new Engine(
         controller.isSlowMoActive(),
         playerState.subStateLabel,
         playerState.grappleTargetInRange,
-        playerState.tetherActive,
+        playerState.tetherActive || playerState.leftTetherActive,
+        momentumCam.getZoomKick(),
       );
     },
 
@@ -109,6 +110,9 @@ const engine = new Engine(
         playerState.tetherActive,
         playerState.tetherAnchor,
         playerState.tetherColor,
+        playerState.leftTetherActive,
+        playerState.leftTetherAnchor,
+        playerState.leftTetherColor,
         controller.getActiveMode().color,
       );
       shell.render();

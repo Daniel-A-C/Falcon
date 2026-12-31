@@ -19,6 +19,7 @@ const _horizVel = new THREE.Vector3();
 const _targetHoriz = new THREE.Vector3();
 const _toAnchor = new THREE.Vector3();
 const _rayOrigin = new THREE.Vector3();
+const _prevPos = new THREE.Vector3();
 const _snapOrigin = new THREE.Vector3();
 const _snapDir = new THREE.Vector3(0, -1, 0);
 const _capsuleRes = createCapsuleResult();
@@ -311,16 +312,25 @@ export class SkateSkiMode implements MovementMode {
       justJumped = true;
     }
 
-    // 8. Integrate & Resolve Collisions (with ground-snap for smooth rolling hills)
+    // 8. Integrate & Swept Sub-Stepped Resolve Collisions (anti-tunneling + smooth hills!)
     _preImpactVel.copy(state.velocity);
+    _prevPos.copy(state.position);
     state.position.addScaledVector(state.velocity, dt);
-    world.resolveCapsule(
+    world.moveAndResolveCapsule(
+      _prevPos,
       state.position,
       state.radius,
       state.halfHeight,
       _capsuleRes,
     );
     state.position.copy(_capsuleRes.position);
+
+    const minFloorY = state.halfHeight + state.radius;
+    if (state.position.y < minFloorY) {
+      state.position.y = minFloorY;
+      _capsuleRes.grounded = true;
+      _capsuleRes.groundNormal.set(0, 1, 0);
+    }
 
     state.grounded = _capsuleRes.grounded;
     state.groundNormal.copy(_capsuleRes.groundNormal);

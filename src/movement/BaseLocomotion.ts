@@ -5,6 +5,7 @@ import type { ModeContext } from './MovementMode';
 const _camForward = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
 const _wishDir = new THREE.Vector3();
+const _prevPos = new THREE.Vector3();
 const _capsuleRes = createCapsuleResult();
 
 export interface BaseLocomotionTuning {
@@ -97,15 +98,24 @@ export function stepBaseLocomotion(
     );
   }
 
-  // Integrate & resolve against CollisionWorld
+  // Integrate & swept sub-stepped resolve against CollisionWorld
+  _prevPos.copy(state.position);
   state.position.addScaledVector(state.velocity, dt);
-  world.resolveCapsule(
+  world.moveAndResolveCapsule(
+    _prevPos,
     state.position,
     state.radius,
     state.halfHeight,
     _capsuleRes,
   );
   state.position.copy(_capsuleRes.position);
+
+  const minFloorY = state.halfHeight + state.radius;
+  if (state.position.y < minFloorY) {
+    state.position.y = minFloorY;
+    _capsuleRes.grounded = true;
+    _capsuleRes.groundNormal.set(0, 1, 0);
+  }
 
   state.grounded = _capsuleRes.grounded;
   state.groundNormal.copy(_capsuleRes.groundNormal);

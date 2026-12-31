@@ -53,6 +53,7 @@ export class MomentumCamera {
   private currentDistance: number;
   private currentFov: number;
   private currentRoll = 0;
+  private zoomKick = 0;
   private initialized = false;
 
   private readonly focusPos = new THREE.Vector3();
@@ -70,11 +71,11 @@ export class MomentumCamera {
   ) {
     this.camera = camera;
     this.baseDistance = config.baseDistance ?? 8.0;
-    this.maxSpeedExtraDistance = config.maxSpeedExtraDistance ?? 0;
+    this.maxSpeedExtraDistance = config.maxSpeedExtraDistance ?? 1.8;
     this.pivotHeight = config.pivotHeight ?? 1.6;
     this.baseFov = config.baseFov ?? 65;
-    this.maxFov = config.maxFov ?? 65;
-    this.maxSpeedForFov = config.maxSpeedForFov ?? 42;
+    this.maxFov = config.maxFov ?? 84;
+    this.maxSpeedForFov = config.maxSpeedForFov ?? 52;
     this.stickYawSpeed = config.stickYawSpeed ?? 2.4;
     this.stickPitchSpeed = config.stickPitchSpeed ?? 1.8;
     this.minPitch = config.minPitch ?? -1.15;
@@ -95,6 +96,21 @@ export class MomentumCamera {
     return out.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
   }
 
+  /** Triggers a snappy kinetic FOV + zoom kick on launches, zips, and wall-kicks. */
+  public addZoomKick(intensity = 1.0): void {
+    this.zoomKick = Math.min(1.6, Math.max(this.zoomKick, intensity));
+  }
+
+  /** Smoothly tilts camera pitch toward `targetPitch` (e.g., looking down during L3 Dive-Bomb). */
+  public nudgePitch(targetPitch: number, rate: number, dt: number): void {
+    const clamped = Math.max(this.minPitch, Math.min(this.maxPitch, targetPitch));
+    this.pitch += (clamped - this.pitch) * expDecay(rate, dt);
+  }
+
+  public getZoomKick(): number {
+    return this.zoomKick;
+  }
+
   /** Reset camera behind the given yaw angle. */
   public snapBehind(targetPos: THREE.Vector3, facingYaw = 0): void {
     this.yaw = facingYaw;
@@ -103,6 +119,7 @@ export class MomentumCamera {
     this.currentDistance = this.baseDistance;
     this.currentFov = this.baseFov;
     this.currentRoll = 0;
+    this.zoomKick = 0;
     this.initialized = true;
   }
 
@@ -141,9 +158,12 @@ export class MomentumCamera {
 
     this.pitch = Math.max(this.minPitch, Math.min(this.maxPitch, this.pitch));
 
-    // 2. Direct pivot tracking (crisp, standard third-person feel without swooping)
+    // 2. Direct pivot tracking (crisp, zero swoop below 18 m/s; kinetic FOV & zoom kick above!)
     const speed = target.velocity.length();
-    const speedRatio = Math.min(1, speed / this.maxSpeedForFov);
+    // Only engage dynamic FOV/distance above 18 m/s (~65 km/h) so normal movement stays rock-solid
+    const highSpeedRatio = Math.min(1, Math.max(0, (speed - 18) / (this.maxSpeedForFov - 18)));
+    this.zoomKick *= Math.exp(-7.5 * dt);
+    if (this.zoomKick < 0.005) this.zoomKick = 0;
 
     this.lookAhead.set(0, 0, 0);
     this.desiredFocus.set(
@@ -165,7 +185,9 @@ export class MomentumCamera {
       .normalize();
 
     const targetDistance =
-      this.baseDistance + speedRatio * this.maxSpeedExtraDistance;
+      this.baseDistance +
+      highSpeedRatio * this.maxSpeedExtraDistance +
+      this.zoomKick * 1.15;
 
     // 4. World collision avoidance (instant pull-in, smooth ease-out)
     let allowedDistance = targetDistance;
@@ -214,9 +236,12 @@ export class MomentumCamera {
       this.camera.up.set(0, 1, 0);
     }
 
-    // 6. Dynamic speed-based FOV
-    const targetFov = this.baseFov + speedRatio * (this.maxFov - this.baseFov);
-    this.currentFov += (targetFov - this.currentFov) * expDecay(7, dt);
+    // 6. Dynamic speed-based FOV + snappy impulse zoom kick
+    const targetFov =
+      this.baseFov +
+      highSpeedRatio * (this.maxFov - this.baseFov) +
+      this.zoomKick * 5.8;
+    this.currentFov += (targetFov - this.currentFov) * expDecay(10, dt);
     if (Math.abs(this.camera.fov - this.currentFov) > 0.02) {
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();

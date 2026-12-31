@@ -348,7 +348,7 @@ export class InputManager {
       return b.pressed ? Math.max(b.value, 1) : b.value;
     };
 
-    const [topIdx, , bottomIdx, leftIdx] = faceIndices;
+    const [topIdx, rightIdx, bottomIdx, leftIdx] = faceIndices;
 
     switch (action) {
       case 'jump':
@@ -359,12 +359,18 @@ export class InputManager {
         return btn(6);
       case 'utility':
         return btn(5);
+      case 'dive':
+        return btn(10);
+      case 'faceLeft':
+        return btn(leftIdx);
+      case 'faceRight':
+        return btn(rightIdx);
       case 'modeWheel':
         return btn(4);
       case 'slowMo':
         return btn(topIdx);
       case 'recenter':
-        return btn(leftIdx);
+        return btn(11);
       case 'reset':
         return btn(8);
     }
@@ -377,14 +383,19 @@ export class InputManager {
       case 'primary':
         return this.mouseButtonsDown.has(0) || this.keysDown.has('KeyE') ? 1 : 0;
       case 'secondary':
-        return this.mouseButtonsDown.has(2) ||
-          this.keysDown.has('ShiftLeft') ||
+        return this.mouseButtonsDown.has(2) ? 1 : 0;
+      case 'utility':
+        return this.keysDown.has('KeyQ') ? 1 : 0;
+      case 'dive':
+        return this.keysDown.has('ShiftLeft') ||
           this.keysDown.has('ShiftRight') ||
           this.keysDown.has('KeyC')
           ? 1
           : 0;
-      case 'utility':
-        return this.keysDown.has('KeyQ') ? 1 : 0;
+      case 'faceLeft':
+        return this.keysDown.has('KeyZ') ? 1 : 0;
+      case 'faceRight':
+        return this.keysDown.has('KeyX') ? 1 : 0;
       case 'modeWheel':
         return this.keysDown.has('Tab') ? 1 : 0;
       case 'slowMo':
@@ -406,12 +417,16 @@ export class InputManager {
         return 'jump';
       case 'KeyE':
         return 'primary';
+      case 'KeyQ':
+        return 'utility';
       case 'ShiftLeft':
       case 'ShiftRight':
       case 'KeyC':
-        return 'secondary';
-      case 'KeyQ':
-        return 'utility';
+        return 'dive';
+      case 'KeyZ':
+        return 'faceLeft';
+      case 'KeyX':
+        return 'faceRight';
       case 'Tab':
         return 'modeWheel';
       case 'KeyF':

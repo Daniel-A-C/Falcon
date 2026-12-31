@@ -38,10 +38,15 @@ export class PlayerState {
   /** Optional HUD sub-state label (e.g., "SKI · FRICTIONLESS" vs "SKATE · CARVE"). */
   public subStateLabel = '';
 
-  // Cross-mode / active tether visual state (rendered by SceneShell)
+  // Dual independent hand tether visual state (rendered by SceneShell)
   public tetherActive = false;
   public readonly tetherAnchor = new THREE.Vector3();
   public tetherColor = '#ef4444';
+
+  public leftTetherActive = false;
+  public readonly leftTetherAnchor = new THREE.Vector3();
+  public leftTetherColor = '#ef4444';
+
   public grappleTargetInRange = false;
 
   constructor(spawn: THREE.Vector3) {
@@ -78,6 +83,8 @@ export class PlayerState {
     this.subStateLabel = '';
     this.tetherActive = false;
     this.tetherAnchor.set(0, 0, 0);
+    this.leftTetherActive = false;
+    this.leftTetherAnchor.set(0, 0, 0);
     this.grappleTargetInRange = false;
   }
 }
