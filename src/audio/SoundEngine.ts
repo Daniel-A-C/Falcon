@@ -366,6 +366,77 @@ export class SoundEngine {
     this.noiseBurst(ctx, 2800, 0.12, 0.18, now);
   }
 
+  public playSpinCharge(charge01: number): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const base = 180 + Math.min(1, charge01) * 420;
+    this.tone(ctx, 'sawtooth', base, base * 1.25, 0.08, 0.12, now);
+  }
+
+  public playSpinRelease(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Classic supersonic spin-dash peel-out burst
+    this.tone(ctx, 'sawtooth', 220, 880, 0.16, 0.18, now);
+    this.tone(ctx, 'triangle', 120, 440, 0.14, 0.16, now + 0.02);
+    this.noiseBurst(ctx, 3200, 0.16, 0.2, now);
+  }
+
+  public playSonicBoom(charge01 = 1): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const c = Math.max(0.2, Math.min(1, charge01));
+    // Sub-bass shockwave thump + harmonic supersonic roar + crisp air crack
+    this.tone(ctx, 'sine', 150 + c * 40, 42, 0.24, 0.26 * c + 0.08, now);
+    this.tone(ctx, 'sawtooth', 260, 920 + c * 420, 0.2, 0.16 * c + 0.06, now);
+    this.tone(ctx, 'triangle', 520, 1480 + c * 360, 0.16, 0.12 * c, now + 0.015);
+    this.noiseBurst(ctx, 3600, 0.22, 0.24 * c + 0.08, now);
+  }
+
+  public playHomingBounce(combo = 1): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const mult = 1 + Math.min(8, Math.max(0, combo - 1)) * 0.08;
+    // Juicy trampoline boing + arcade rising combo ping + mini pop
+    this.tone(ctx, 'sine', 160 * mult, 540 * mult, 0.16, 0.22, now);
+    this.tone(ctx, 'square', 340 * mult, 980 * mult, 0.11, 0.14, now + 0.01);
+    this.tone(ctx, 'sine', 580 * mult, 1320 * mult, 0.15, 0.14, now + 0.025);
+    this.noiseBurst(ctx, 2600, 0.11, 0.16, now);
+  }
+
+  public playRailBoost(combo = 1): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const mult = 1 + Math.min(8, Math.max(0, combo - 1)) * 0.07;
+    // High-energy turbo strip zip!
+    this.tone(ctx, 'sawtooth', 320 * mult, 1180 * mult, 0.16, 0.16, now);
+    this.tone(ctx, 'triangle', 640 * mult, 1560 * mult, 0.14, 0.12, now + 0.02);
+    this.noiseBurst(ctx, 4200, 0.14, 0.18, now);
+  }
+
+  public playBounceSlam(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Punchy SA2 bounce-bracelet impact + elastic boing
+    this.tone(ctx, 'triangle', 110, 480, 0.16, 0.22, now);
+    this.tone(ctx, 'sine', 240, 720, 0.18, 0.16, now + 0.02);
+  }
+
+  public playRailSwitch(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Metallic spark clank + crisp hop
+    this.tone(ctx, 'triangle', 640, 1180, 0.08, 0.14, now);
+    this.noiseBurst(ctx, 3800, 0.07, 0.14, now);
+  }
+
   public dispose(): void {
     window.removeEventListener('pointerdown', this.unlock);
     window.removeEventListener('keydown', this.unlock);

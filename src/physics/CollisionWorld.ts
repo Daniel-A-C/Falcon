@@ -23,6 +23,48 @@ export interface ThermalUpdraft {
   readonly liftAccel: number;
 }
 
+export interface RailBoostZone {
+  /** Normalized start/end along rail length (0..1). */
+  readonly startT: number;
+  readonly endT: number;
+  readonly boostAdd: number;
+}
+
+export interface GrindRail {
+  readonly id: number;
+  readonly points: readonly THREE.Vector3[];
+  /** Cumulative arc lengths at each polyline vertex (points.length entries). */
+  readonly cumLengths: readonly number[];
+  readonly totalLength: number;
+  /** Optional group ID linking parallel rails for quick side rail-switching. */
+  readonly laneGroup?: number;
+  /** Glowing high-speed boost strips on this rail lane. */
+  readonly boostZones: readonly RailBoostZone[];
+}
+
+export interface RailSample {
+  readonly position: THREE.Vector3;
+  readonly tangent: THREE.Vector3;
+  distanceAlong: number;
+  distSq: number;
+}
+
+export interface HomingTarget {
+  readonly id: number;
+  readonly position: THREE.Vector3;
+  readonly basePosition: THREE.Vector3;
+  readonly radius: number;
+  readonly kind: 'orb' | 'spring';
+  /** Optional smooth sinusoidal/orbital patrol motion for moving targets. */
+  readonly motion?: {
+    readonly ampX: number;
+    readonly ampY: number;
+    readonly ampZ: number;
+    readonly freq: number;
+    readonly phase: number;
+  };
+}
+
 export type ParkourInteractable =
   | {
       readonly kind: 'ladder';
@@ -86,6 +128,8 @@ export class CollisionWorld {
   private readonly colliders: Collider[] = [];
   private readonly thermals: ThermalUpdraft[] = [];
   private readonly parkourInteractables: ParkourInteractable[] = [];
+  private readonly grindRails: GrindRail[] = [];
+  private readonly homingTargets: HomingTarget[] = [];
   private nextId = 1;
 
   // Scratch state for zero-GC hot paths
@@ -337,6 +381,139 @@ export class CollisionWorld {
 
   public getParkourInteractables(): readonly ParkourInteractable[] {
     return this.parkourInteractables;
+  }
+
+  public addGrindRail(
+    rawPoints: readonly THREE.Vector3[],
+    laneGroup?: number,
+    boostZones: readonly RailBoostZone[] = [],
+  ): GrindRail {
+    const points = rawPoints.map((p) => p.clone());
+    const cumLengths: number[] = [0];
+    let total = 0;
+    for (let i = 1; i < points.length; i++) {
+      total += points[i - 1].distanceTo(points[i]);
+      cumLengths.push(total);
+    }
+    const rail: GrindRail = {
+      id: this.nextId++,
+      points,
+      cumLengths,
+      totalLength: total,
+      laneGroup,
+      boostZones,
+    };
+    this.grindRails.push(rail);
+    return rail;
+  }
+
+  public getGrindRails(): readonly GrindRail[] {
+    return this.grindRails;
+  }
+
+  /** Samples position & unit forward tangent along `rail` at arc distance `s`. */
+  public sampleRailAtDistance(
+    rail: GrindRail,
+    s: number,
+    outPos: THREE.Vector3,
+    outTan: THREE.Vector3,
+  ): void {
+    const clamped = Math.max(0, Math.min(rail.totalLength, s));
+    const pts = rail.points;
+    const lens = rail.cumLengths;
+    let seg = 0;
+    for (let i = 0; i < lens.length - 1; i++) {
+      if (clamped <= lens[i + 1] || i === lens.length - 2) {
+        seg = i;
+        break;
+      }
+    }
+    const segLen = Math.max(1e-5, lens[seg + 1] - lens[seg]);
+    const t = Math.max(0, Math.min(1, (clamped - lens[seg]) / segLen));
+    outPos.lerpVectors(pts[seg], pts[seg + 1], t);
+    outTan.subVectors(pts[seg + 1], pts[seg]).normalize();
+  }
+
+  /** Finds the closest point on `rail` to `pos`, writing position, tangent, arc distance, and distSq. */
+  public closestPointOnRail(
+    rail: GrindRail,
+    pos: THREE.Vector3,
+    out: RailSample,
+  ): RailSample {
+    let bestDistSq = Infinity;
+    let bestS = 0;
+    let bestSeg = 0;
+    let bestT = 0;
+    const pts = rail.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const abx = b.x - a.x;
+      const aby = b.y - a.y;
+      const abz = b.z - a.z;
+      const abLenSq = abx * abx + aby * aby + abz * abz;
+      if (abLenSq < 1e-6) continue;
+      let t =
+        ((pos.x - a.x) * abx + (pos.y - a.y) * aby + (pos.z - a.z) * abz) /
+        abLenSq;
+      t = Math.max(0, Math.min(1, t));
+      const cx = a.x + abx * t;
+      const cy = a.y + aby * t;
+      const cz = a.z + abz * t;
+      const dx = pos.x - cx;
+      const dy = pos.y - cy;
+      const dz = pos.z - cz;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestSeg = i;
+        bestT = t;
+        bestS =
+          rail.cumLengths[i] +
+          (rail.cumLengths[i + 1] - rail.cumLengths[i]) * t;
+      }
+    }
+    out.position.lerpVectors(pts[bestSeg], pts[bestSeg + 1], bestT);
+    out.tangent.subVectors(pts[bestSeg + 1], pts[bestSeg]).normalize();
+    out.distanceAlong = bestS;
+    out.distSq = bestDistSq;
+    return out;
+  }
+
+  public addHomingTarget(
+    position: THREE.Vector3,
+    radius = 0.75,
+    kind: 'orb' | 'spring' = 'orb',
+    motion?: HomingTarget['motion'],
+  ): HomingTarget {
+    const target: HomingTarget = {
+      id: this.nextId++,
+      position: position.clone(),
+      basePosition: position.clone(),
+      radius,
+      kind,
+      motion,
+    };
+    this.homingTargets.push(target);
+    return target;
+  }
+
+  public getHomingTargets(): readonly HomingTarget[] {
+    return this.homingTargets;
+  }
+
+  /** Advances all moving homing targets cleanly at the fixed physics clock. */
+  public updateDynamicTargets(elapsedSec: number): void {
+    for (let i = 0; i < this.homingTargets.length; i++) {
+      const t = this.homingTargets[i];
+      if (!t.motion) continue;
+      const angle = elapsedSec * t.motion.freq + t.motion.phase;
+      t.position.set(
+        t.basePosition.x + Math.sin(angle) * t.motion.ampX,
+        t.basePosition.y + Math.sin(angle * 1.5) * t.motion.ampY,
+        t.basePosition.z + Math.cos(angle) * t.motion.ampZ,
+      );
+    }
   }
 
   /** Returns the total upward lift acceleration (m/s^2) at `pos` from any overlapping thermal column. */

@@ -52,6 +52,16 @@ export class PlayerState {
 
   public grappleTargetInRange = false;
 
+  // Sonic Homing Attack lock-on target (rendered as glowing Indigo Reticle by SceneShell)
+  public homingTargetActive = false;
+  public readonly homingTargetPos = new THREE.Vector3();
+
+  // One-shot burst explosion VFX request (consumed & cleared by SceneShell each frame)
+  public burstPending = false;
+  public readonly burstPos = new THREE.Vector3();
+  public burstColor = '#a5b4fc';
+  public burstScale = 1.0;
+
   constructor(spawn: THREE.Vector3) {
     this.reset(spawn);
   }
@@ -88,6 +98,9 @@ export class PlayerState {
     this.flightPitch = 0;
     this.subStateLabel = '';
     this.tetherActive = false;
+    this.homingTargetActive = false;
+    this.homingTargetPos.set(0, 0, 0);
+    this.burstPending = false;
     this.tetherAnchor.set(0, 0, 0);
     this.leftTetherActive = false;
     this.leftTetherAnchor.set(0, 0, 0);

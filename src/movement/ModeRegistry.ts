@@ -1,6 +1,7 @@
 import { stepBaseLocomotion } from './BaseLocomotion';
 import { ParkourMode } from './modes/ParkourMode';
 import { SkateSkiMode } from './modes/SkateSkiMode';
+import { SonicRailMode } from './modes/SonicRailMode';
 import { WebSwingMode } from './modes/WebSwingMode';
 import { WingsuitMode } from './modes/WingsuitMode';
 import type {
@@ -50,16 +51,7 @@ export function createDefaultModes(): MovementMode[] {
     new ParkourMode(),
 
     // --- LEFT BANK (Stick Left) ---
-    createPlaceholderMode({
-      id: 'sonic-rail',
-      name: 'Spin / Rail',
-      shortName: 'Spin',
-      bank: -1,
-      faceSlot: 0,
-      color: '#6366f1',
-      accentColor: '#a5b4fc',
-      controls: { primary: 'Spin', secondary: 'Grind', utility: 'Boost' },
-    }),
+    new SonicRailMode(),
     createPlaceholderMode({
       id: 'blink',
       name: 'Blink',

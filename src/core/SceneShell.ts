@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { ColliderFlags } from '../physics/Collider';
-import { CollisionWorld, type RampDirection } from '../physics/CollisionWorld';
+import {
+  CollisionWorld,
+  type HomingTarget,
+  type RailBoostZone,
+  type RampDirection,
+} from '../physics/CollisionWorld';
 
 /**
  * 3D viewport shell with color-cordoned mode zones:
@@ -40,6 +45,21 @@ export class SceneShell {
   private readonly leftTetherGeo: THREE.BufferGeometry;
   private readonly leftTetherLine: THREE.Line;
   private readonly leftTetherAnchorMesh: THREE.Mesh;
+  private readonly homingReticleGroup: THREE.Group;
+  private readonly dynamicOrbVisuals: Array<{
+    target: HomingTarget;
+    mesh: THREE.Group;
+  }> = [];
+  private readonly burstPool: Array<{
+    group: THREE.Group;
+    ringMat: THREE.MeshBasicMaterial;
+    coreMat: THREE.MeshBasicMaterial;
+    age: number;
+    duration: number;
+    baseScale: number;
+    active: boolean;
+  }> = [];
+  private dynamicClock = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -56,13 +76,13 @@ export class SceneShell {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0f172a');
-    this.scene.fog = new THREE.FogExp2('#0f172a', 0.0017);
+    this.scene.fog = new THREE.FogExp2('#0f172a', 0.00085);
 
     this.camera = new THREE.PerspectiveCamera(
       65,
       window.innerWidth / window.innerHeight,
       0.1,
-      1400,
+      2600,
     );
 
     this.world = new CollisionWorld(20);
@@ -85,8 +105,8 @@ export class SceneShell {
     sun.shadow.bias = -0.0005;
     this.scene.add(sun);
 
-    // Base Ground Slab (1200 x 1200m, thick 8m slab for bulletproof anti-tunneling)
-    const groundGeo = new THREE.PlaneGeometry(1200, 1200);
+    // Base Ground Slab (2400 x 2400m, thick 8m slab for bulletproof anti-tunneling)
+    const groundGeo = new THREE.PlaneGeometry(2400, 2400);
     const groundMat = new THREE.MeshStandardMaterial({
       color: '#172033',
       roughness: 0.9,
@@ -94,17 +114,18 @@ export class SceneShell {
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.rotation.x = -Math.PI / 2;
+    ground.position.set(150, 0, 150);
     ground.receiveShadow = true;
     this.scene.add(ground);
 
     this.world.addBox(
-      new THREE.Vector3(-600, -8, -600),
-      new THREE.Vector3(600, 0, 600),
+      new THREE.Vector3(-1050, -8, -1050),
+      new THREE.Vector3(1350, 0, 1350),
       ColliderFlags.SOLID | ColliderFlags.SKATABLE,
     );
 
-    const grid = new THREE.GridHelper(1200, 150, '#334155', '#1e293b');
-    grid.position.y = 0.02;
+    const grid = new THREE.GridHelper(2400, 200, '#334155', '#1e293b');
+    grid.position.set(150, 0.02, 150);
     this.scene.add(grid);
 
     // =========================================================================
@@ -594,10 +615,319 @@ export class SceneShell {
     addParkourBox(148, 4.25, 16, 10, 8.5, 10, parkourOrangeMat);
 
     // =========================================================================
+    // ZONE 5 — INDIGO ZONE: 5x Mega Over-Under Sonic Rollercoaster Park (SOUTH-EAST)
+    // Spans 550m x 520m (x: +55..+605, z: +105..+625) across 3 vertical crossing tiers!
+    // =========================================================================
+    this.addZoneBorder(330, 365, 554, 524, '#6366f1');
+
+    const indigoRailMat = new THREE.MeshStandardMaterial({
+      color: '#818cf8',
+      emissive: '#4f46e5',
+      emissiveIntensity: 0.7,
+      metalness: 0.78,
+      roughness: 0.2,
+    });
+    const indigoDeckMat = new THREE.MeshStandardMaterial({
+      color: '#312e81',
+      emissive: '#3730a3',
+      emissiveIntensity: 0.32,
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+    const indigoOrbMat = new THREE.MeshStandardMaterial({
+      color: '#a5b4fc',
+      emissive: '#6366f1',
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+      metalness: 0.35,
+    });
+    const movingOrbMat = new THREE.MeshStandardMaterial({
+      color: '#e879f9',
+      emissive: '#c026d3',
+      emissiveIntensity: 1.35,
+      roughness: 0.2,
+      metalness: 0.4,
+    });
+    const indigoPylonMat = new THREE.MeshStandardMaterial({
+      color: '#1e1b4b',
+      roughness: 0.6,
+      metalness: 0.4,
+    });
+    const boostStripMat = new THREE.MeshStandardMaterial({
+      color: '#fde047',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.5,
+      metalness: 0.5,
+      roughness: 0.2,
+    });
+
+    const addVisualGrindRail = (
+      controlPts: THREE.Vector3[],
+      samples: number,
+      laneGroup?: number,
+      boostZones: readonly RailBoostZone[] = [],
+    ): void => {
+      const curve = new THREE.CatmullRomCurve3(controlPts);
+      const pts = curve.getPoints(samples);
+      this.world.addGrindRail(pts, laneGroup, boostZones);
+
+      const tubeGeo = new THREE.TubeGeometry(curve, samples, 0.2, 8, false);
+      const tubeMesh = new THREE.Mesh(tubeGeo, indigoRailMat);
+      tubeMesh.castShadow = true;
+      this.scene.add(tubeMesh);
+
+      // Render glowing golden Turbo Boost Strips & neon chevron rings right on the rail!
+      for (const bz of boostZones) {
+        const steps = 6;
+        for (let k = 0; k <= steps; k++) {
+          const u = Math.min(0.99, Math.max(0.01, bz.startT + ((bz.endT - bz.startT) * k) / steps));
+          const p = curve.getPointAt(u);
+          const tan = curve.getTangentAt(u);
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(k % 2 === 0 ? 1.15 : 0.62, 0.1, 6, 16),
+            boostStripMat,
+          );
+          ring.position.copy(p);
+          ring.lookAt(p.clone().add(tan));
+          this.scene.add(ring);
+        }
+      }
+
+      for (let i = 0; i <= samples; i += Math.max(5, Math.floor(samples / 9))) {
+        const p = pts[i];
+        if (p.y > 0.6) {
+          const pylon = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.36, p.y, 8),
+            indigoPylonMat,
+          );
+          pylon.position.set(p.x, p.y * 0.5, p.z);
+          this.scene.add(pylon);
+        }
+      }
+    };
+
+    const addTwinRailPair = (
+      centerPts: THREE.Vector3[],
+      offsetX: number,
+      offsetZ: number,
+      samples: number,
+      laneGroup: number,
+      leftBoosts: readonly RailBoostZone[],
+      rightBoosts: readonly RailBoostZone[],
+    ): void => {
+      const ptsA = centerPts.map(
+        (p) => new THREE.Vector3(p.x - offsetX, p.y, p.z - offsetZ),
+      );
+      const ptsB = centerPts.map(
+        (p) => new THREE.Vector3(p.x + offsetX, p.y, p.z + offsetZ),
+      );
+      addVisualGrindRail(ptsA, samples, laneGroup, leftBoosts);
+      addVisualGrindRail(ptsB, samples, laneGroup, rightBoosts);
+    };
+
+    const addHomingOrb = (
+      x: number,
+      y: number,
+      z: number,
+      kind: 'orb' | 'spring' = 'orb',
+      motion?: HomingTarget['motion'],
+    ): void => {
+      const pos = new THREE.Vector3(x, y, z);
+      const target = this.world.addHomingTarget(pos, 1.05, kind, motion);
+      const group = new THREE.Group();
+      group.position.copy(pos);
+      const orb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.92, 1),
+        motion ? movingOrbMat : indigoOrbMat,
+      );
+      group.add(orb);
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(1.3, 0.09, 6, 20),
+        motion ? movingOrbMat : indigoRailMat,
+      );
+      halo.rotation.x = Math.PI / 2;
+      group.add(halo);
+      this.scene.add(group);
+      if (motion) {
+        this.dynamicOrbVisuals.push({ target, mesh: group });
+      }
+    };
+
+    // 1. Entry Spin-Dash Launch Runway & Boost Ramp (feeds straight onto the 380m 3-Lane Highway!)
+    this.addRampBlock(
+      new THREE.Vector3(58, 0, 140),
+      22,
+      2.6,
+      14,
+      '+x',
+      indigoDeckMat,
+    );
+
+    // 2. 380m 3-Lane Parallel Curved Grind Rail Highway with staggered Lane Boost Strips!
+    const highwayBoosts: readonly (readonly RailBoostZone[])[] = [
+      [
+        { startT: 0.14, endT: 0.2, boostAdd: 20 },
+        { startT: 0.66, endT: 0.72, boostAdd: 22 },
+      ],
+      [
+        { startT: 0.38, endT: 0.45, boostAdd: 22 },
+        { startT: 0.84, endT: 0.9, boostAdd: 24 },
+      ],
+      [
+        { startT: 0.25, endT: 0.31, boostAdd: 20 },
+        { startT: 0.52, endT: 0.58, boostAdd: 22 },
+      ],
+    ];
+    for (const [laneIdx, baseZ] of [
+      [0, 132],
+      [1, 140],
+      [2, 148],
+    ] as const) {
+      addVisualGrindRail(
+        [
+          new THREE.Vector3(68, 2.2, baseZ),
+          new THREE.Vector3(124, 15.0, baseZ - 8.0 + laneIdx * 0.5),
+          new THREE.Vector3(186, 5.5, baseZ + 12.0),
+          new THREE.Vector3(252, 26.0, baseZ - 10.0),
+          new THREE.Vector3(318, 12.0, baseZ + 14.0),
+          new THREE.Vector3(382, 34.0, baseZ - 6.0),
+          new THREE.Vector3(446, 42.0, baseZ + 6.0),
+        ],
+        68,
+        1,
+        highwayBoosts[laneIdx],
+      );
+    }
+
+    // 3. Far-East Citadel Tower (44m tall at x = 468, z = 152) + Giant Indigo Archway Gate!
+    addParkourBox(468, 22.0, 152, 26, 44.0, 28, indigoDeckMat);
+    addParkourBox(318, 20.0, 130, 4, 40, 4, indigoDeckMat);
+    addParkourBox(318, 20.0, 174, 4, 40, 4, indigoDeckMat);
+    addParkourBox(318, 41.0, 152, 6, 4, 48, indigoRailMat);
+
+    // 4. Twin-Lane Over-Under Figure-8 Mega Sky-Coaster (~640m parallel rails with alternating boosts!)
+    addTwinRailPair(
+      [
+        new THREE.Vector3(468, 44.5, 168),
+        new THREE.Vector3(535, 30.0, 240),
+        new THREE.Vector3(450, 10.0, 315),
+        new THREE.Vector3(330, 8.0, 280),
+        new THREE.Vector3(230, 36.0, 350),
+        new THREE.Vector3(320, 58.0, 435),
+        new THREE.Vector3(475, 46.0, 470),
+        new THREE.Vector3(565, 22.0, 545),
+        new THREE.Vector3(440, 9.0, 598),
+        new THREE.Vector3(290, 26.0, 575),
+        new THREE.Vector3(145, 12.0, 520),
+      ],
+      4.0,
+      3.5,
+      96,
+      2,
+      [
+        { startT: 0.12, endT: 0.17, boostAdd: 22 },
+        { startT: 0.44, endT: 0.49, boostAdd: 24 },
+        { startT: 0.76, endT: 0.81, boostAdd: 24 },
+      ],
+      [
+        { startT: 0.28, endT: 0.33, boostAdd: 22 },
+        { startT: 0.6, endT: 0.65, boostAdd: 24 },
+        { startT: 0.88, endT: 0.93, boostAdd: 24 },
+      ],
+    );
+
+    // 5. Twin-Lane High-Altitude Return Express (~480m crossing OVER Figure-8 at y = 66m!)
+    addTwinRailPair(
+      [
+        new THREE.Vector3(135, 14.0, 510),
+        new THREE.Vector3(96, 38.0, 435),
+        new THREE.Vector3(175, 66.0, 360),
+        new THREE.Vector3(270, 50.0, 290),
+        new THREE.Vector3(195, 24.0, 225),
+        new THREE.Vector3(105, 18.0, 215),
+        new THREE.Vector3(68, 12.0, 175),
+      ],
+      4.0,
+      3.2,
+      76,
+      3,
+      [
+        { startT: 0.16, endT: 0.22, boostAdd: 22 },
+        { startT: 0.56, endT: 0.62, boostAdd: 24 },
+      ],
+      [
+        { startT: 0.36, endT: 0.42, boostAdd: 24 },
+        { startT: 0.78, endT: 0.84, boostAdd: 24 },
+      ],
+    );
+
+    // 6. Vertical Helical Corkscrew Spire Rail with mid-climb Turbo Boost!
+    addParkourBox(535, 28.0, 410, 14, 56.0, 14, indigoDeckMat);
+    const helixPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14;
+      const angle = t * Math.PI * 3.0;
+      const r = 18.0;
+      helixPts.push(
+        new THREE.Vector3(
+          535 + Math.cos(angle) * r,
+          4.0 + t * 54.0,
+          410 + Math.sin(angle) * r,
+        ),
+      );
+    }
+    addVisualGrindRail(helixPts, 64, 4, [
+      { startT: 0.22, endT: 0.3, boostAdd: 24 },
+      { startT: 0.64, endT: 0.72, boostAdd: 24 },
+    ]);
+
+    // 7. 5 Multi-Tier Sky-Islands + Stepped Launch Pads across the Mega-Park
+    addParkourBox(180, 12.0, 260, 22, 24.0, 22, indigoDeckMat);
+    addParkourBox(335, 17.0, 365, 24, 34.0, 24, indigoDeckMat);
+    addParkourBox(235, 21.0, 470, 24, 42.0, 24, indigoDeckMat);
+    addParkourBox(430, 14.0, 520, 26, 28.0, 22, indigoDeckMat);
+    addParkourBox(125, 8.0, 370, 20, 16.0, 20, indigoDeckMat);
+
+    // 8. Aerial Homing Orb Chains — Static + Moving Patrol Drones spanning every crossover!
+    // Chain A: High-speed aerial bridge above the 380m 3-Lane Highway
+    addHomingOrb(115, 22.0, 140, 'orb', { ampX: 0, ampY: 3.0, ampZ: 12.0, freq: 1.3, phase: 0 });
+    addHomingOrb(160, 24.0, 140);
+    addHomingOrb(205, 28.0, 140, 'orb', { ampX: 0, ampY: 3.5, ampZ: 12.0, freq: 1.4, phase: 1.5 });
+    addHomingOrb(250, 32.0, 140);
+    addHomingOrb(295, 36.0, 140, 'orb', { ampX: 0, ampY: 3.0, ampZ: 10.0, freq: 1.5, phase: 2.8 });
+    addHomingOrb(345, 40.0, 142);
+    addHomingOrb(395, 44.0, 146, 'spring', { ampX: 6.0, ampY: 3.0, ampZ: 6.0, freq: 1.2, phase: 0.9 });
+
+    // Chain B: Central Over-Under Canyon Crossing (linking Sky-Islands & High Return Rail!)
+    addHomingOrb(195, 30.0, 285, 'orb', { ampX: 12.0, ampY: 4.0, ampZ: 8.0, freq: 1.1, phase: 0.2 });
+    addHomingOrb(235, 38.0, 315);
+    addHomingOrb(280, 44.0, 340, 'orb', { ampX: 10.0, ampY: 4.0, ampZ: 10.0, freq: 1.2, phase: 1.8 });
+    addHomingOrb(325, 46.0, 370, 'spring');
+    addHomingOrb(375, 50.0, 395, 'orb', { ampX: 14.0, ampY: 4.0, ampZ: 8.0, freq: 1.0, phase: 3.1 });
+    addHomingOrb(430, 52.0, 415);
+    addHomingOrb(485, 54.0, 415, 'spring', { ampX: 8.0, ampY: 3.0, ampZ: 10.0, freq: 1.3, phase: 4.2 });
+
+    // Chain C: Southern Canyon Slalom (Moving Patrol Orbs weaving between Sky-Islands!)
+    addHomingOrb(385, 34.0, 515, 'orb', { ampX: 14.0, ampY: 4.0, ampZ: 10.0, freq: 1.1, phase: 0.5 });
+    addHomingOrb(335, 40.0, 500);
+    addHomingOrb(285, 46.0, 485, 'orb', { ampX: 12.0, ampY: 3.5, ampZ: 12.0, freq: 1.3, phase: 2.0 });
+    addHomingOrb(190, 46.0, 465, 'orb', { ampX: 10.0, ampY: 4.0, ampZ: 10.0, freq: 1.2, phase: 3.5 });
+    addHomingOrb(150, 32.0, 420, 'spring');
+
+    // Chain D: West-Side Ascending Chain up to the High Sky-Crossover (y = 66m!)
+    addHomingOrb(92, 16.0, 290);
+    addHomingOrb(112, 26.0, 320, 'orb', { ampX: 8.0, ampY: 3.0, ampZ: 6.0, freq: 1.4, phase: 1.1 });
+    addHomingOrb(136, 38.0, 345);
+    addHomingOrb(155, 52.0, 355, 'spring', { ampX: 6.0, ampY: 3.0, ampZ: 8.0, freq: 1.3, phase: 2.7 });
+
+    // Chain E: Cross-zone Homing Orb bridge linking Indigo Mega-Park <-> Orange Parkour Courtyard!
+    addHomingOrb(108, 6.5, 114);
+    addHomingOrb(108, 9.0, 102);
+    addHomingOrb(108, 11.5, 90);
+
+    // =========================================================================
     // CORDONED FUTURE ZONE PADS (cleanly mapped, zero clutter)
     // =========================================================================
-    // Indigo Zone — Sonic Rails & Orbs (South-East)
-    this.addZoneBorder(110, 145, 110, 76, '#6366f1');
     // Magenta / Wildcard Zone — Gravity / Kart / Gel / Rocket / Dig (South)
     this.addZoneBorder(-5, 105, 86, 100, '#ec4899');
 
@@ -770,6 +1100,62 @@ export class SceneShell {
     this.leftTetherAnchorMesh.visible = false;
     this.scene.add(this.leftTetherAnchorMesh);
 
+    // Spinning glowing Indigo Homing Attack Lock-On Reticle
+    this.homingReticleGroup = new THREE.Group();
+    const reticleMat = new THREE.MeshBasicMaterial({
+      color: '#a5b4fc',
+      side: THREE.DoubleSide,
+    });
+    const reticleRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.18, 0.08, 8, 24),
+      reticleMat,
+    );
+    this.homingReticleGroup.add(reticleRing);
+    for (let i = 0; i < 4; i++) {
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.08), reticleMat);
+      const a = (i * Math.PI) / 2;
+      tick.position.set(Math.cos(a) * 1.38, Math.sin(a) * 1.38, 0);
+      tick.rotation.z = a + Math.PI / 2;
+      this.homingReticleGroup.add(tick);
+    }
+    this.homingReticleGroup.visible = false;
+    this.scene.add(this.homingReticleGroup);
+
+    // Zero-GC Burst Explosion VFX Pool (trampoline bounces, rail boost strips, Sonic Booms!)
+    for (let i = 0; i < 8; i++) {
+      const group = new THREE.Group();
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#e879f9',
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.85,
+        wireframe: true,
+      });
+      const shockRing = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.14, 8, 20), ringMat);
+      shockRing.rotation.x = Math.PI / 2;
+      group.add(shockRing);
+      const shockRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.1, 8, 20), ringMat);
+      group.add(shockRing2);
+      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 0), coreMat);
+      group.add(core);
+      group.visible = false;
+      this.scene.add(group);
+      this.burstPool.push({
+        group,
+        ringMat,
+        coreMat,
+        age: 0,
+        duration: 0.36,
+        baseScale: 1,
+        active: false,
+      });
+    }
+
     window.addEventListener('resize', this.handleResize);
   }
 
@@ -801,6 +1187,8 @@ export class SceneShell {
     wingsOpen = false,
     chuteOpen = false,
     flightPitch = 0,
+    homingTargetActive = false,
+    homingTargetPos?: THREE.Vector3,
   ): void {
     this.playerMesh.position.copy(position);
 
@@ -823,6 +1211,15 @@ export class SceneShell {
 
     this.wingsMesh.visible = wingsOpen;
     this.chuteMesh.visible = chuteOpen;
+
+    if (homingTargetActive && homingTargetPos) {
+      this.homingReticleGroup.visible = true;
+      this.homingReticleGroup.position.copy(homingTargetPos);
+      this.homingReticleGroup.lookAt(this.camera.position);
+      this.homingReticleGroup.rotateZ(performance.now() * 0.006);
+    } else {
+      this.homingReticleGroup.visible = false;
+    }
 
     const upAxis = new THREE.Vector3(0, 1, 0);
 
@@ -907,6 +1304,52 @@ export class SceneShell {
     } else if (this.trailCount > 0) {
       this.trailCount = Math.max(0, this.trailCount - 2);
       this.trailGeo.setDrawRange(0, this.trailCount);
+    }
+  }
+
+  public spawnBurst(pos: THREE.Vector3, colorHex: string, scale = 1.0): void {
+    // Pick first inactive slot, or recycle oldest active slot
+    let slot = this.burstPool.find((b) => !b.active);
+    if (!slot) {
+      slot = this.burstPool.reduce((a, b) => (a.age > b.age ? a : b));
+    }
+    slot.active = true;
+    slot.age = 0;
+    slot.duration = 0.36;
+    slot.baseScale = scale;
+    slot.group.position.copy(pos);
+    slot.group.scale.setScalar(0.35 * scale);
+    slot.ringMat.color.set(colorHex);
+    slot.ringMat.opacity = 0.95;
+    slot.coreMat.color.set(colorHex);
+    slot.coreMat.opacity = 0.85;
+    slot.group.visible = true;
+  }
+
+  public updateDynamicWorld(simDt: number): void {
+    this.dynamicClock += simDt;
+    this.world.updateDynamicTargets(this.dynamicClock);
+    for (let i = 0; i < this.dynamicOrbVisuals.length; i++) {
+      const entry = this.dynamicOrbVisuals[i];
+      entry.mesh.position.copy(entry.target.position);
+      entry.mesh.rotation.y = this.dynamicClock * 2.2;
+    }
+    for (let i = 0; i < this.burstPool.length; i++) {
+      const b = this.burstPool[i];
+      if (!b.active) continue;
+      b.age += simDt;
+      const t = b.age / b.duration;
+      if (t >= 1) {
+        b.active = false;
+        b.group.visible = false;
+        continue;
+      }
+      const easeOut = 1 - (1 - t) * (1 - t);
+      b.group.scale.setScalar((0.35 + easeOut * 3.1) * b.baseScale);
+      b.group.rotation.y += simDt * 7.5;
+      b.group.rotation.x += simDt * 4.5;
+      b.ringMat.opacity = (1 - t) * 0.95;
+      b.coreMat.opacity = (1 - t) * 0.8;
     }
   }
 

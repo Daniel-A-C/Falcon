@@ -28,7 +28,7 @@ const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'parkour', {
+const controller = new MovementController(playerState, modes, 'sonic-rail', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);
@@ -59,7 +59,12 @@ const engine = new Engine(
         momentumCam.snapBehind(playerState.position, playerState.facingYaw);
       }
 
+      shell.updateDynamicWorld(simDt);
       controller.fixedUpdate(simDt, realDt, input, momentumCam, shell.world, soundEngine);
+      if (playerState.burstPending) {
+        shell.spawnBurst(playerState.burstPos, playerState.burstColor, playerState.burstScale);
+        playerState.burstPending = false;
+      }
       engine.setTargetTimeScale(controller.getDesiredTimeScale());
       soundEngine.updateContinuous(
         playerState.speed,
@@ -117,6 +122,8 @@ const engine = new Engine(
         playerState.wingsOpen,
         playerState.chuteOpen,
         playerState.flightPitch,
+        playerState.homingTargetActive,
+        playerState.homingTargetPos,
       );
       shell.render();
     },
