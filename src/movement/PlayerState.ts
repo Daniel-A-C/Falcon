@@ -35,6 +35,9 @@ export class PlayerState {
   public visualCrouch = 0;
   public pushKickPulse = 0;
   public isSkiing = false;
+  public wingsOpen = false;
+  public chuteOpen = false;
+  public flightPitch = 0;
   /** Optional HUD sub-state label (e.g., "SKI · FRICTIONLESS" vs "SKATE · CARVE"). */
   public subStateLabel = '';
 
@@ -80,6 +83,9 @@ export class PlayerState {
     this.visualCrouch = 0;
     this.pushKickPulse = 0;
     this.isSkiing = false;
+    this.wingsOpen = false;
+    this.chuteOpen = false;
+    this.flightPitch = 0;
     this.subStateLabel = '';
     this.tetherActive = false;
     this.tetherAnchor.set(0, 0, 0);

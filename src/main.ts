@@ -28,7 +28,7 @@ const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'web-swing', {
+const controller = new MovementController(playerState, modes, 'wingsuit', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);
@@ -114,6 +114,9 @@ const engine = new Engine(
         playerState.leftTetherAnchor,
         playerState.leftTetherColor,
         controller.getActiveMode().color,
+        playerState.wingsOpen,
+        playerState.chuteOpen,
+        playerState.flightPitch,
       );
       shell.render();
     },

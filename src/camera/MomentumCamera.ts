@@ -107,6 +107,12 @@ export class MomentumCamera {
     this.pitch += (clamped - this.pitch) * expDecay(rate, dt);
   }
 
+  /** Smoothly follows `targetYaw` (e.g., gentle camera follow during high-speed wingsuit banks). */
+  public nudgeYaw(targetYaw: number, rate: number, dt: number): void {
+    const diff = normalizeAngle(targetYaw - this.yaw);
+    this.yaw += diff * expDecay(rate, dt);
+  }
+
   public getZoomKick(): number {
     return this.zoomKick;
   }

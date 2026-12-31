@@ -21,6 +21,8 @@ export class SceneShell {
   private readonly castHandMesh: THREE.Mesh;
   private readonly leftHandMat: THREE.MeshStandardMaterial;
   private readonly leftHandMesh: THREE.Mesh;
+  private readonly wingsMesh: THREE.Mesh;
+  private readonly chuteMesh: THREE.Mesh;
 
   private readonly trailPoints: Float32Array;
   private readonly trailGeo: THREE.BufferGeometry;
@@ -106,9 +108,9 @@ export class SceneShell {
     this.scene.add(grid);
 
     // =========================================================================
-    // ZONE 1 — CYAN ZONE: Existing Tribes Hills + NEW Mega Alpine Basin (WEST)
+    // ZONE 1 — CYAN ZONE: Tribes Hills + Mega Alpine Basin (WEST, snug to Red City!)
     // =========================================================================
-    this.addZoneBorder(-145, -25, 240, 260, '#06b6d4');
+    this.addZoneBorder(-115, -25, 220, 250, '#06b6d4');
 
     const hillMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -116,14 +118,14 @@ export class SceneShell {
       metalness: 0.14,
       flatShading: true,
     });
-    // Existing 200m x 220m rolling hills (kept intact!)
-    this.addRollingHillsMesh(-250, -135, 200, 220, 36, 40, tribesHillHeight, hillMat, 22);
+    // Existing 200m x 220m rolling hills pulled closer to Red City (x: -215..-15, z: -135..+85)
+    this.addRollingHillsMesh(-215, -135, 200, 220, 36, 40, tribesHillHeight, hillMat, 22);
 
-    // NEW Mega Alpine Tribes Basin right next to it (x: -520..-255, z: -260..+110, 35m-56m peaks!)
-    this.addZoneBorder(-387.5, -75, 280, 390, '#38bdf8');
-    this.addRollingHillsMesh(-520, -260, 265, 370, 36, 44, megaAlpineHillHeight, hillMat, 54);
+    // Mega Alpine Tribes Basin right beside it (x: -485..-220, z: -260..+110, 35m-56m peaks!)
+    this.addZoneBorder(-352.5, -75, 280, 390, '#38bdf8');
+    this.addRollingHillsMesh(-485, -260, 265, 370, 36, 44, megaAlpineHillHeight, hillMat, 54);
 
-    // Blue ramp & half-pipe lane along the eastern edge of the Cyan basin
+    // Blue ramp & wave lane right along the Cyan/Red border avenue (x = -8)
     const rampMat = new THREE.MeshStandardMaterial({
       color: '#0ea5e9',
       roughness: 0.42,
@@ -135,14 +137,14 @@ export class SceneShell {
       metalness: 0.14,
       flatShading: true,
     });
-    this.addRampBlock(new THREE.Vector3(-36, 0, -10), 10, 4.2, 16, '-z', rampMat);
-    this.addRampBlock(new THREE.Vector3(-36, 0, -48), 10, 5.0, 18, '+z', rampMat);
-    this.addCurvedHillMesh(-36, 12, buildWaveHillProfile(), waveMat);
+    this.addRampBlock(new THREE.Vector3(-8, 0, -10), 10, 4.2, 16, '-z', rampMat);
+    this.addRampBlock(new THREE.Vector3(-8, 0, -48), 10, 5.0, 18, '+z', rampMat);
+    this.addCurvedHillMesh(-8, 12, buildWaveHillProfile(), waveMat);
 
     // =========================================================================
-    // ZONE 2 — RED ZONE: Expanded Varied Web-Swinging Skyline (NORTH-EAST)
+    // ZONE 2 — RED ZONE: Expanded Varied Web-Swinging Skyline (EAST, snug to Cyan & Blue!)
     // =========================================================================
-    this.addZoneBorder(145, -135, 240, 260, '#ef4444');
+    this.addZoneBorder(125, -130, 230, 260, '#ef4444');
 
     const towerMats = [
       new THREE.MeshStandardMaterial({ color: '#272230', roughness: 0.62, metalness: 0.24 }),
@@ -158,32 +160,32 @@ export class SceneShell {
 
     // [x, z, widthX, height, depthZ, matIdx, steppedTopHeight?]
     const towerSpecs: Array<[number, number, number, number, number, number, number?]> = [
-      // Front avenue (near spawn)
-      [42, -32, 14, 38, 14, 0],
-      [82, -36, 18, 52, 14, 1, 14],
-      [126, -32, 16, 44, 18, 2],
-      [172, -38, 20, 62, 16, 0, 16],
-      [220, -34, 16, 46, 16, 1],
+      // Front avenue (right across the boulevard from the Cyan Hills!)
+      [26, -28, 14, 38, 14, 0],
+      [64, -32, 18, 52, 14, 1, 14],
+      [108, -28, 16, 44, 18, 2],
+      [154, -34, 20, 62, 16, 0, 16],
+      [202, -30, 16, 46, 16, 1],
       // Second avenue (wide swinging canyon)
-      [48, -86, 16, 56, 18, 1, 14],
-      [94, -92, 22, 68, 18, 0, 18],
-      [142, -88, 16, 50, 22, 2],
-      [190, -94, 20, 76, 18, 1, 16],
-      [234, -88, 16, 54, 16, 0],
+      [32, -82, 16, 56, 18, 1, 14],
+      [76, -88, 22, 68, 18, 0, 18],
+      [124, -84, 16, 50, 22, 2],
+      [172, -90, 20, 76, 18, 1, 16],
+      [216, -84, 16, 54, 16, 0],
       // Third avenue (tallest skyline core)
-      [52, -144, 18, 64, 16, 2],
-      [102, -150, 20, 82, 20, 1, 20],
-      [154, -146, 22, 60, 18, 0],
-      [204, -152, 18, 72, 20, 2, 16],
-      [244, -144, 16, 52, 18, 1],
+      [38, -140, 18, 64, 16, 2],
+      [84, -146, 20, 82, 20, 1, 20],
+      [136, -142, 22, 60, 18, 0],
+      [186, -148, 18, 72, 20, 2, 16],
+      [226, -140, 16, 52, 18, 1],
       // Far North skyline
-      [64, -204, 18, 54, 18, 0],
-      [116, -210, 22, 74, 18, 2, 16],
-      [168, -206, 18, 66, 20, 1],
-      [220, -210, 20, 58, 18, 0],
+      [48, -200, 18, 54, 18, 0],
+      [98, -206, 22, 74, 18, 2, 16],
+      [150, -202, 18, 66, 20, 1],
+      [202, -206, 20, 58, 18, 0],
       // Tighter side-alley towers for dual-web canyon slingshots
-      [70, -118, 12, 42, 12, 2],
-      [166, -118, 12, 48, 12, 1],
+      [54, -114, 12, 42, 12, 2],
+      [148, -114, 12, 48, 12, 1],
     ];
 
     for (const [x, z, wx, h, dz, matIdx, stepH] of towerSpecs) {
@@ -237,11 +239,11 @@ export class SceneShell {
 
     // Overhead Crimson sky-bridges connecting towers for under-arch & dual-web swinging
     const bridgeSpecs: Array<[number, number, number, number, number, number]> = [
-      [62, 26, -34, 24, 2.2, 5.0],
-      [149, 34, -35, 26, 2.4, 5.5],
-      [118, 40, -90, 28, 2.4, 5.5],
-      [77, 46, -147, 30, 2.4, 5.5],
-      [179, 44, -149, 30, 2.4, 5.5],
+      [45, 26, -30, 24, 2.2, 5.0],
+      [131, 34, -31, 26, 2.4, 5.5],
+      [100, 40, -86, 28, 2.4, 5.5],
+      [61, 46, -143, 30, 2.4, 5.5],
+      [161, 44, -145, 30, 2.4, 5.5],
     ];
     for (const [x, y, z, w, h, d] of bridgeSpecs) {
       const bridge = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), redTrimMat);
@@ -258,10 +260,106 @@ export class SceneShell {
     }
 
     // =========================================================================
+    // ZONE 3 — BLUE ZONE: Wingsuit Launch Spire, Arches & Thermals
+    // Positioned cleanly North of Cyan Hills & West of Red Skyline (ZERO overlap!)
+    // =========================================================================
+    this.addZoneBorder(-52, -222, 116, 126, '#3b82f6');
+
+    const blueCliffMat = new THREE.MeshStandardMaterial({
+      color: '#1d4ed8',
+      roughness: 0.5,
+      metalness: 0.2,
+    });
+    const blueAccentMat = new THREE.MeshStandardMaterial({
+      color: '#60a5fa',
+      emissive: '#2563eb',
+      emissiveIntensity: 0.55,
+      roughness: 0.35,
+    });
+
+    // 75m Towering Sky-Blue Launch Spire inside the Blue Zone (x=-52, z=-258)
+    const spireMesh = new THREE.Mesh(new THREE.BoxGeometry(22, 75, 22), blueCliffMat);
+    spireMesh.position.set(-52, 37.5, -258);
+    spireMesh.castShadow = true;
+    spireMesh.receiveShadow = true;
+    this.scene.add(spireMesh);
+    this.world.addBoxCenterSize(
+      new THREE.Vector3(-52, 37.5, -258),
+      new THREE.Vector3(22, 75, 22),
+      ColliderFlags.SOLID | ColliderFlags.SWINGABLE,
+    );
+
+    const spireTrim = new THREE.Mesh(new THREE.BoxGeometry(22.5, 0.9, 22.5), blueAccentMat);
+    spireTrim.position.set(-52, 73.6, -258);
+    this.scene.add(spireTrim);
+
+    // 5 Giant Floating Sky-Blue Arches cleanly inside the Blue Zone airspace
+    const archSpecs: Array<[number, number, number, number, number]> = [
+      [-52, 58, -222, 16, 0],       // Straight south off the 75m spire
+      [-52, 42, -182, 15, 0],       // Lower ring heading toward the Cyan/Red junction
+      [-86, 52, -210, 15, 0.45],    // West banking line toward the Cyan Mega Alpine peaks
+      [-88, 38, -174, 15, 0.35],    // Lower west exit into the Cyan Hills
+      [-14, 50, -196, 15, -0.5],    // East banking line toward the Red Skyline!
+    ];
+    for (const [ax, ay, az, radius, rotY] of archSpecs) {
+      const archGeo = new THREE.TorusGeometry(radius, 1.35, 10, 28);
+      const archMesh = new THREE.Mesh(archGeo, blueAccentMat);
+      archMesh.position.set(ax, ay, az);
+      archMesh.rotation.y = rotY;
+      archMesh.castShadow = true;
+      this.scene.add(archMesh);
+    }
+
+    // 3 Glowing Vertical Thermal Updraft Columns inside the Blue Zone
+    const thermalSpecs: Array<[number, number, number, number]> = [
+      [-52, -234, 11, 88],   // Elevator right in front of the 75m Blue Spire
+      [-82, -192, 11, 76],   // West side of Blue Zone (next to Cyan Hills)
+      [-20, -176, 11, 80],   // East side of Blue Zone (next to Red Skyline)
+    ];
+    const thermalMat = new THREE.MeshBasicMaterial({
+      color: '#60a5fa',
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const thermalRingMat = new THREE.MeshBasicMaterial({
+      color: '#93c5fd',
+      transparent: true,
+      opacity: 0.55,
+    });
+    for (const [tx, tz, tr, maxY] of thermalSpecs) {
+      this.world.addThermalUpdraft({
+        x: tx,
+        z: tz,
+        radius: tr,
+        minY: 0,
+        maxY,
+        liftAccel: 34,
+      });
+
+      const colMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(tr, tr, maxY, 18, 1, true),
+        thermalMat,
+      );
+      colMesh.position.set(tx, maxY / 2, tz);
+      this.scene.add(colMesh);
+
+      // Subtle rising ring markers inside the thermal column
+      for (let ry = 10; ry < maxY; ry += 16) {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(tr * 0.82, 0.22, 6, 24),
+          thermalRingMat,
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(tx, ry, tz);
+        this.scene.add(ring);
+      }
+    }
+
+    // =========================================================================
     // CORDONED FUTURE ZONE PADS (cleanly mapped, zero clutter)
     // =========================================================================
-    // Blue Zone — Wingsuit / Aerial Launch (Far North)
-    this.addZoneBorder(-10, -155, 60, 110, '#3b82f6');
     // Orange Zone — Parkour Courtyard (East)
     this.addZoneBorder(110, 52, 110, 80, '#f97316');
     // Indigo Zone — Sonic Rails & Orbs (South-East)
@@ -325,6 +423,56 @@ export class SceneShell {
     );
     this.leftHandMesh.position.set(-0.52, 0.05, -0.2);
     this.playerMesh.add(this.leftHandMesh);
+
+    // Procedural Sky-Blue Delta Wings (snap open when wingsuiting!)
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 0.55);
+    wingShape.lineTo(1.85, -0.55);
+    wingShape.lineTo(0.35, -0.65);
+    wingShape.lineTo(0, -0.45);
+    wingShape.lineTo(-0.35, -0.65);
+    wingShape.lineTo(-1.85, -0.55);
+    wingShape.closePath();
+    const wingGeo = new THREE.ShapeGeometry(wingShape);
+    wingGeo.rotateX(-Math.PI / 2);
+    this.wingsMesh = new THREE.Mesh(
+      wingGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#3b82f6',
+        emissive: '#1d4ed8',
+        emissiveIntensity: 0.45,
+        side: THREE.DoubleSide,
+        roughness: 0.35,
+      }),
+    );
+    this.wingsMesh.position.set(0, 0.1, 0.05);
+    this.wingsMesh.visible = false;
+    this.playerMesh.add(this.wingsMesh);
+
+    // Translucent Sky-Blue Parachute Canopy (pops open above player on Hold L2!)
+    const chuteGeo = new THREE.SphereGeometry(
+      2.1,
+      16,
+      10,
+      0,
+      Math.PI * 2,
+      0,
+      Math.PI * 0.45,
+    );
+    this.chuteMesh = new THREE.Mesh(
+      chuteGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#60a5fa',
+        emissive: '#2563eb',
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+      }),
+    );
+    this.chuteMesh.position.set(0, 1.55, 0);
+    this.chuteMesh.visible = false;
+    this.playerMesh.add(this.chuteMesh);
 
     this.scene.add(this.playerMesh);
 
@@ -416,6 +564,9 @@ export class SceneShell {
     leftTetherAnchor: THREE.Vector3,
     leftTetherColor: string,
     modeColor: string,
+    wingsOpen = false,
+    chuteOpen = false,
+    flightPitch = 0,
   ): void {
     this.playerMesh.position.copy(position);
 
@@ -426,9 +577,18 @@ export class SceneShell {
 
     this.playerMesh.rotation.order = 'YXZ';
     this.playerMesh.rotation.y = facingYaw;
-    this.playerMesh.rotation.z = -lean * 0.34;
-    // Allow steep nose-down pitch during aggressive L3 Dive-Bomb!
-    this.playerMesh.rotation.x = Math.min(1.15, crouch * 0.45) - pushKickPulse * 0.32;
+    this.playerMesh.rotation.z = -lean * 0.38;
+
+    if (wingsOpen) {
+      // Horizontal Superman / Wingsuit flight posture tilted by live flightPitch
+      this.playerMesh.rotation.x = -Math.PI * 0.44 + flightPitch * 0.85;
+    } else {
+      // Allow steep nose-down pitch during aggressive L3 Dive-Bomb!
+      this.playerMesh.rotation.x = Math.min(1.15, crouch * 0.45) - pushKickPulse * 0.32;
+    }
+
+    this.wingsMesh.visible = wingsOpen;
+    this.chuteMesh.visible = chuteOpen;
 
     const upAxis = new THREE.Vector3(0, 1, 0);
 
@@ -751,7 +911,7 @@ export class SceneShell {
  * can ski cleanly into and out of the hill basin from any direction.
  */
 function tribesHillHeight(wx: number, wz: number): number {
-  const u = (wx - -250) / 200;
+  const u = (wx - -215) / 200;
   const v = (wz - -135) / 220;
   if (u <= 0 || u >= 1 || v <= 0 || v >= 1) return 0;
 
@@ -772,11 +932,11 @@ function tribesHillHeight(wx: number, wz: number): number {
 }
 
 /**
- * Towering Mega Alpine Tribes Basin (x: -520..-255, z: -260..+110) with 35m-56m peaks
+ * Towering Mega Alpine Tribes Basin (x: -485..-220, z: -260..+110) with 35m-56m peaks
  * and deep sweeping ski valleys for high-speed swing-to-ski experimentation.
  */
 function megaAlpineHillHeight(wx: number, wz: number): number {
-  const u = (wx - -520) / 265;
+  const u = (wx - -485) / 265;
   const v = (wz - -260) / 370;
   if (u <= 0 || u >= 1 || v <= 0 || v >= 1) return 0;
 

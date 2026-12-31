@@ -372,9 +372,10 @@ export class WebSwingMode implements MovementMode {
     }
 
     // 9. Gravity + Physics Sub-States (Swing / Wall-Run / Ground Run / Dive-Airborne)
+    // Weighty 1.48x gravity in Web Swing for crisp, fast pendulum arcs
     _gravityVec
       .copy(state.gravityDir)
-      .multiplyScalar(state.gravityStrength * state.gravityScale);
+      .multiplyScalar(state.gravityStrength * state.gravityScale * 1.48);
 
     const stillSwinging = this.leftWeb.active || this.rightWeb.active;
     const diving = !state.grounded && !stillSwinging && !this.wallRunning && input.actions.dive.pressed;
@@ -541,15 +542,16 @@ export class WebSwingMode implements MovementMode {
       if (hasWish) {
         const horizSpeed = state.horizontalSpeed;
         if (horizSpeed > 4.0) {
+          // Subtle air-nudge only — turning around in mid-air requires a web or wall-kick!
           _horizVel.set(state.velocity.x, 0, state.velocity.z);
           _targetHoriz.copy(_wishDir).multiplyScalar(horizSpeed);
-          _horizVel.lerp(_targetHoriz, 1 - Math.exp(-1.8 * dt)).setLength(horizSpeed);
+          _horizVel.lerp(_targetHoriz, 1 - Math.exp(-0.42 * dt)).setLength(horizSpeed);
           state.velocity.x = _horizVel.x;
           state.velocity.z = _horizVel.z;
         } else {
-          state.velocity.addScaledVector(_wishDir, 15 * dt);
+          state.velocity.addScaledVector(_wishDir, 6.5 * dt);
         }
-        targetLean = input.moveX * 0.5;
+        targetLean = input.moveX * 0.4;
       }
     }
 

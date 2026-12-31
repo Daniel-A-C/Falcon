@@ -14,6 +14,15 @@ import {
 
 export type RampDirection = '+x' | '-x' | '+z' | '-z';
 
+export interface ThermalUpdraft {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly liftAccel: number;
+}
+
 /**
  * Custom lightweight 3D collision & spatial query world.
  * Uses a 2D XZ spatial hash grid for fast, zero-dependency static geometry queries
@@ -23,6 +32,7 @@ export class CollisionWorld {
   private readonly cellSize: number;
   private readonly grid = new Map<string, Collider[]>();
   private readonly colliders: Collider[] = [];
+  private readonly thermals: ThermalUpdraft[] = [];
   private nextId = 1;
 
   // Scratch state for zero-GC hot paths
@@ -262,6 +272,25 @@ export class CollisionWorld {
 
   public getAllColliders(): readonly Collider[] {
     return this.colliders;
+  }
+
+  public addThermalUpdraft(thermal: ThermalUpdraft): void {
+    this.thermals.push(thermal);
+  }
+
+  /** Returns the total upward lift acceleration (m/s^2) at `pos` from any overlapping thermal column. */
+  public sampleThermalLift(pos: THREE.Vector3): number {
+    let lift = 0;
+    for (let i = 0; i < this.thermals.length; i++) {
+      const t = this.thermals[i];
+      if (pos.y < t.minY || pos.y > t.maxY) continue;
+      const dx = pos.x - t.x;
+      const dz = pos.z - t.z;
+      if (dx * dx + dz * dz <= t.radius * t.radius) {
+        lift = Math.max(lift, t.liftAccel);
+      }
+    }
+    return lift;
   }
 
   /**

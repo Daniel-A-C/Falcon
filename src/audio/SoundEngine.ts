@@ -329,6 +329,24 @@ export class SoundEngine {
     this.noiseBurst(ctx, 1400, 0.035, 0.05, now);
   }
 
+  public playWingSnap(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Crisp fabric snap + soft low air-catch bloom
+    this.noiseBurst(ctx, 1900, 0.09, 0.22, now);
+    this.tone(ctx, 'triangle', 180, 320, 0.14, 0.16, now + 0.01);
+  }
+
+  public playThermalLift(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Shimmering rising synth harmonic when riding an updraft
+    this.tone(ctx, 'sine', 330, 523.25, 0.22, 0.1, now);
+    this.tone(ctx, 'triangle', 494, 784, 0.22, 0.07, now + 0.03);
+  }
+
   public dispose(): void {
     window.removeEventListener('pointerdown', this.unlock);
     window.removeEventListener('keydown', this.unlock);
