@@ -437,6 +437,41 @@ export class SoundEngine {
     this.noiseBurst(ctx, 3800, 0.07, 0.14, now);
   }
 
+  public playBlink(isRedirect = false): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Dishonored crystalline phase-snap + spectral harmonic chime
+    if (isRedirect) {
+      this.tone(ctx, 'sawtooth', 180, 960, 0.15, 0.16, now);
+      this.tone(ctx, 'sine', 620, 1480, 0.18, 0.15, now + 0.015);
+      this.noiseBurst(ctx, 3400, 0.14, 0.2, now);
+    } else {
+      this.tone(ctx, 'triangle', 260, 820, 0.12, 0.16, now);
+      this.tone(ctx, 'sine', 520, 1040, 0.14, 0.12, now + 0.015);
+      this.noiseBurst(ctx, 2800, 0.1, 0.16, now);
+    }
+  }
+
+  public playWarpDrop(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Resonant low-to-mid beacon anchor hum
+    this.tone(ctx, 'sine', 420, 260, 0.18, 0.16, now);
+    this.tone(ctx, 'triangle', 630, 520, 0.16, 0.1, now + 0.02);
+  }
+
+  public playWarpRecall(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Reverse-vacuum phase pull + crystalline snap
+    this.tone(ctx, 'sine', 160, 1180, 0.18, 0.18, now);
+    this.tone(ctx, 'sawtooth', 320, 1340, 0.14, 0.13, now + 0.02);
+    this.noiseBurst(ctx, 3800, 0.15, 0.18, now);
+  }
+
   public dispose(): void {
     window.removeEventListener('pointerdown', this.unlock);
     window.removeEventListener('keydown', this.unlock);

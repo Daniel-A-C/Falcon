@@ -89,8 +89,8 @@ export class MovementController {
 
   public getDesiredTimeScale(): number {
     if (this.selectorOpen) return 0.15;
-    if (this.slowMoActive) return 0.25;
-    return 1.0;
+    const focusScale = this.slowMoActive ? 0.25 : 1.0;
+    return Math.min(focusScale, this.state.modeTimeScale);
   }
 
   public getSelectorUiState(): SelectorUiState {
@@ -109,6 +109,7 @@ export class MovementController {
 
     const prev = this.activeMode;
     prev.onExit(ctx);
+    this.state.modeTimeScale = 1.0;
     this.previousMode = prev;
     this.activeMode = next;
     next.onEnter(ctx);

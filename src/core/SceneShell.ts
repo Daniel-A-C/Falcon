@@ -46,6 +46,11 @@ export class SceneShell {
   private readonly leftTetherLine: THREE.Line;
   private readonly leftTetherAnchorMesh: THREE.Mesh;
   private readonly homingReticleGroup: THREE.Group;
+  private readonly blinkMarkerGroup: THREE.Group;
+  private readonly blinkMarkerMat: THREE.MeshBasicMaterial;
+  private readonly blinkLedgeHalo: THREE.Mesh;
+  private readonly blinkLaunchArrowGroup: THREE.Group;
+  private readonly warpBeaconGroup: THREE.Group;
   private readonly dynamicOrbVisuals: Array<{
     target: HomingTarget;
     mesh: THREE.Group;
@@ -926,10 +931,113 @@ export class SceneShell {
     addHomingOrb(108, 11.5, 90);
 
     // =========================================================================
+    // ZONE 6 — VIOLET ZONE: Expansive Blink Colosseum, Giant Citadels & Window Towers (SOUTH-WEST)
+    // Spans 210m x 270m (x: -215..-5, z: +95..+365) with huge ledge-snap platforms & refill crystals!
+    // =========================================================================
+    this.addZoneBorder(-110, 230, 214, 274, '#a855f7');
+
+    const violetStoneMat = new THREE.MeshStandardMaterial({
+      color: '#3b0764',
+      emissive: '#581c87',
+      emissiveIntensity: 0.34,
+      roughness: 0.42,
+      metalness: 0.25,
+    });
+    const violetGlowMat = new THREE.MeshStandardMaterial({
+      color: '#c084fc',
+      emissive: '#a855f7',
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
+      metalness: 0.4,
+    });
+
+    // 1. Large, Generous Floating Citadel Platforms (22m–34m wide, 5–8m thick — huge ledge-snap targets!)
+    const citadels: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+      [-32, 6, 120, 24, 5.0, 24],
+      [-86, 16, 138, 26, 5.5, 26],
+      [-148, 26, 152, 28, 6.0, 28],
+      [-182, 38, 214, 28, 6.0, 28],
+      [-122, 48, 256, 30, 6.5, 30],
+      [-52, 34, 224, 26, 6.0, 26],
+      [-168, 58, 312, 32, 7.0, 32],
+      [-82, 66, 328, 30, 7.0, 30],
+      [-110, 82, 210, 34, 8.0, 34], // Central 86m Void Drop Spire Citadel!
+    ];
+    for (const [sx, sy, sz, wx, hy, dz] of citadels) {
+      addParkourBox(sx, sy, sz, wx, hy, dz, violetStoneMat);
+      // Bright glowing violet rooftop edge trim (offset cleanly below top — zero Z-fighting)
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(wx + 0.35, 0.55, dz + 0.35),
+        violetGlowMat,
+      );
+      trim.position.set(sx, sy + hy * 0.5 - 0.35, sz);
+      this.scene.add(trim);
+    }
+
+    // 2. 4 Towering Multi-Window Blink Gates (wide 10m x 8m glowing window cutouts!)
+    const addWindowGate = (cx: number, cy: number, cz: number, rotY = 0): void => {
+      const pillarMat = violetStoneMat;
+      if (Math.abs(rotY) < 0.1) {
+        addParkourBox(cx - 9.0, cy, cz, 8, 18, 2.2, pillarMat);
+        addParkourBox(cx + 9.0, cy, cz, 8, 18, 2.2, pillarMat);
+        addParkourBox(cx, cy - 6.5, cz, 10, 5.0, 2.2, pillarMat);
+        addParkourBox(cx, cy + 6.5, cz, 10, 5.0, 2.2, pillarMat);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.4, 2.4), violetGlowMat);
+        frame.position.set(cx, cy - 3.9, cz);
+        this.scene.add(frame);
+        const frameTop = frame.clone();
+        frameTop.position.set(cx, cy + 3.9, cz);
+        this.scene.add(frameTop);
+      } else {
+        addParkourBox(cx, cy, cz - 9.0, 2.2, 18, 8, pillarMat);
+        addParkourBox(cx, cy, cz + 9.0, 2.2, 18, 8, pillarMat);
+        addParkourBox(cx, cy - 6.5, cz, 2.2, 5.0, 10, pillarMat);
+        addParkourBox(cx, cy + 6.5, cz, 2.2, 5.0, 10, pillarMat);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.4, 10.2), violetGlowMat);
+        frame.position.set(cx, cy - 3.9, cz);
+        this.scene.add(frame);
+        const frameTop = frame.clone();
+        frameTop.position.set(cx, cy + 3.9, cz);
+        this.scene.add(frameTop);
+      }
+    };
+
+    addWindowGate(-60, 16, 128, Math.PI / 2);
+    addWindowGate(-152, 34, 184, 0);
+    addWindowGate(-86, 44, 238, Math.PI / 2);
+    addWindowGate(-126, 66, 318, Math.PI / 2);
+
+    // 3. Giant Glowing Violet Redirect Hoops below the 86m Void Spire (aim 2-Phase Vector Blinks through them!)
+    for (const [rx, ry, rz, rotY] of [
+      [-110, 42, 210, 0],
+      [-110, 18, 174, 0],
+      [-52, 22, 182, Math.PI / 2],
+      [-156, 48, 266, 0],
+      [-32, 26, 276, Math.PI / 2],
+    ] as const) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(9.5, 0.42, 8, 28),
+        violetGlowMat,
+      );
+      ring.position.set(rx, ry, rz);
+      ring.rotation.y = rotY;
+      this.scene.add(ring);
+    }
+
+    // 4. Floating Mid-Air Violet Blink Refill Crystals (blink near one to instantly refill 3/3 charges!)
+    addHomingOrb(-58, 18, 152);
+    addHomingOrb(-118, 30, 154);
+    addHomingOrb(-170, 44, 184);
+    addHomingOrb(-148, 56, 236);
+    addHomingOrb(-82, 54, 200);
+    addHomingOrb(-126, 72, 288);
+    addHomingOrb(-64, 74, 274);
+
+    // =========================================================================
     // CORDONED FUTURE ZONE PADS (cleanly mapped, zero clutter)
     // =========================================================================
     // Magenta / Wildcard Zone — Gravity / Kart / Gel / Rocket / Dig (South)
-    this.addZoneBorder(-5, 105, 86, 100, '#ec4899');
+    this.addZoneBorder(18, 145, 56, 100, '#ec4899');
 
     // =========================================================================
     // PLAYER STAND-IN RIG (with cross-mode casting hand accent)
@@ -1121,6 +1229,83 @@ export class SceneShell {
     this.homingReticleGroup.visible = false;
     this.scene.add(this.homingReticleGroup);
 
+    // 3D Violet Blink Target Marker (vertical beam + ground ring + ledge-snap halo)
+    this.blinkMarkerGroup = new THREE.Group();
+    this.blinkMarkerMat = new THREE.MeshBasicMaterial({
+      color: '#a855f7',
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const blinkRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.75, 0.08, 8, 24),
+      this.blinkMarkerMat,
+    );
+    blinkRing.rotation.x = Math.PI / 2;
+    blinkRing.position.y = -0.82;
+    this.blinkMarkerGroup.add(blinkRing);
+
+    const blinkBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.36, 1.9, 12, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#c084fc',
+        transparent: true,
+        opacity: 0.35,
+        side: THREE.DoubleSide,
+      }),
+    );
+    blinkBeam.position.y = 0.1;
+    this.blinkMarkerGroup.add(blinkBeam);
+
+    this.blinkLedgeHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.06, 8, 24),
+      new THREE.MeshBasicMaterial({ color: '#f0abfc' }),
+    );
+    this.blinkLedgeHalo.rotation.x = Math.PI / 2;
+    this.blinkLedgeHalo.position.y = 0.85;
+    this.blinkLedgeHalo.visible = false;
+    this.blinkMarkerGroup.add(this.blinkLedgeHalo);
+
+    this.blinkMarkerGroup.visible = false;
+    this.scene.add(this.blinkMarkerGroup);
+
+    // Phase-2 3D Launch Vector Arrow (sprouts out of locked Blink Marker when holding R2 + X!)
+    this.blinkLaunchArrowGroup = new THREE.Group();
+    const arrowMat = new THREE.MeshBasicMaterial({ color: '#f472b6' });
+    const arrowShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, 5.2, 8),
+      arrowMat,
+    );
+    arrowShaft.rotation.x = Math.PI / 2;
+    arrowShaft.position.z = 2.6;
+    this.blinkLaunchArrowGroup.add(arrowShaft);
+    const arrowHead = new THREE.Mesh(
+      new THREE.ConeGeometry(0.55, 1.5, 10),
+      new THREE.MeshBasicMaterial({ color: '#fde047' }),
+    );
+    arrowHead.rotation.x = Math.PI / 2;
+    arrowHead.position.z = 5.6;
+    this.blinkLaunchArrowGroup.add(arrowHead);
+    this.blinkLaunchArrowGroup.visible = false;
+    this.scene.add(this.blinkLaunchArrowGroup);
+
+    // Spinning Violet Warp Anchor Beacon
+    this.warpBeaconGroup = new THREE.Group();
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: '#e879f9',
+      wireframe: true,
+    });
+    const beaconCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), beaconMat);
+    this.warpBeaconGroup.add(beaconCore);
+    const beaconRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.06, 6, 20),
+      new THREE.MeshBasicMaterial({ color: '#c084fc' }),
+    );
+    beaconRing.rotation.x = Math.PI / 2;
+    this.warpBeaconGroup.add(beaconRing);
+    this.warpBeaconGroup.visible = false;
+    this.scene.add(this.warpBeaconGroup);
+
     // Zero-GC Burst Explosion VFX Pool (trampoline bounces, rail boost strips, Sonic Booms!)
     for (let i = 0; i < 8; i++) {
       const group = new THREE.Group();
@@ -1189,6 +1374,14 @@ export class SceneShell {
     flightPitch = 0,
     homingTargetActive = false,
     homingTargetPos?: THREE.Vector3,
+    blinkMarkerActive = false,
+    blinkMarkerPos?: THREE.Vector3,
+    blinkMarkerIsPrecision = false,
+    blinkMarkerLedgeSnap = false,
+    blinkVectorAimActive = false,
+    blinkLaunchDir?: THREE.Vector3,
+    warpAnchorActive = false,
+    warpAnchorPos?: THREE.Vector3,
   ): void {
     this.playerMesh.position.copy(position);
 
@@ -1219,6 +1412,39 @@ export class SceneShell {
       this.homingReticleGroup.rotateZ(performance.now() * 0.006);
     } else {
       this.homingReticleGroup.visible = false;
+    }
+
+    if (blinkMarkerActive && blinkMarkerPos) {
+      this.blinkMarkerGroup.visible = true;
+      this.blinkMarkerGroup.position.copy(blinkMarkerPos);
+      this.blinkMarkerMat.color.set(
+        blinkVectorAimActive ? '#f472b6' : blinkMarkerIsPrecision ? '#38bdf8' : '#a855f7',
+      );
+      this.blinkLedgeHalo.visible = blinkMarkerLedgeSnap;
+      this.blinkMarkerGroup.rotation.y = performance.now() * 0.004;
+
+      if (blinkVectorAimActive && blinkLaunchDir) {
+        this.blinkLaunchArrowGroup.visible = true;
+        this.blinkLaunchArrowGroup.position.copy(blinkMarkerPos);
+        this.blinkLaunchArrowGroup.lookAt(
+          blinkMarkerPos.x + blinkLaunchDir.x,
+          blinkMarkerPos.y + blinkLaunchDir.y,
+          blinkMarkerPos.z + blinkLaunchDir.z,
+        );
+      } else {
+        this.blinkLaunchArrowGroup.visible = false;
+      }
+    } else {
+      this.blinkMarkerGroup.visible = false;
+      this.blinkLaunchArrowGroup.visible = false;
+    }
+
+    if (warpAnchorActive && warpAnchorPos) {
+      this.warpBeaconGroup.visible = true;
+      this.warpBeaconGroup.position.copy(warpAnchorPos);
+      this.warpBeaconGroup.rotation.y = performance.now() * 0.003;
+    } else {
+      this.warpBeaconGroup.visible = false;
     }
 
     const upAxis = new THREE.Vector3(0, 1, 0);

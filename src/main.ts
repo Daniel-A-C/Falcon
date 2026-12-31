@@ -28,7 +28,7 @@ const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'sonic-rail', {
+const controller = new MovementController(playerState, modes, 'blink', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);
@@ -124,6 +124,14 @@ const engine = new Engine(
         playerState.flightPitch,
         playerState.homingTargetActive,
         playerState.homingTargetPos,
+        playerState.blinkMarkerActive,
+        playerState.blinkMarkerPos,
+        playerState.blinkMarkerIsPrecision,
+        playerState.blinkMarkerLedgeSnap,
+        playerState.blinkVectorAimActive,
+        playerState.blinkLaunchDir,
+        playerState.warpAnchorActive,
+        playerState.warpAnchorPos,
       );
       shell.render();
     },

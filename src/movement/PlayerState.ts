@@ -62,6 +62,20 @@ export class PlayerState {
   public burstColor = '#a5b4fc';
   public burstScale = 1.0;
 
+  // Mode-requested time scale (e.g., Daud mid-air Blink aim slow-mo = 0.18x)
+  public modeTimeScale = 1.0;
+
+  // Blink Mode 3D aiming marker, Phase-2 Launch Arrow & Warp Anchor beacon (rendered by SceneShell)
+  public blinkMarkerActive = false;
+  public readonly blinkMarkerPos = new THREE.Vector3();
+  public blinkMarkerIsPrecision = false;
+  public blinkMarkerLedgeSnap = false;
+  public blinkVectorAimActive = false;
+  public readonly blinkLaunchDir = new THREE.Vector3(0, 0, -1);
+
+  public warpAnchorActive = false;
+  public readonly warpAnchorPos = new THREE.Vector3();
+
   constructor(spawn: THREE.Vector3) {
     this.reset(spawn);
   }
@@ -101,6 +115,15 @@ export class PlayerState {
     this.homingTargetActive = false;
     this.homingTargetPos.set(0, 0, 0);
     this.burstPending = false;
+    this.modeTimeScale = 1.0;
+    this.blinkMarkerActive = false;
+    this.blinkMarkerPos.set(0, 0, 0);
+    this.blinkMarkerIsPrecision = false;
+    this.blinkMarkerLedgeSnap = false;
+    this.blinkVectorAimActive = false;
+    this.blinkLaunchDir.set(0, 0, -1);
+    this.warpAnchorActive = false;
+    this.warpAnchorPos.set(0, 0, 0);
     this.tetherAnchor.set(0, 0, 0);
     this.leftTetherActive = false;
     this.leftTetherAnchor.set(0, 0, 0);

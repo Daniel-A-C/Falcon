@@ -1,4 +1,5 @@
 import { stepBaseLocomotion } from './BaseLocomotion';
+import { BlinkMode } from './modes/BlinkMode';
 import { ParkourMode } from './modes/ParkourMode';
 import { SkateSkiMode } from './modes/SkateSkiMode';
 import { SonicRailMode } from './modes/SonicRailMode';
@@ -52,16 +53,7 @@ export function createDefaultModes(): MovementMode[] {
 
     // --- LEFT BANK (Stick Left) ---
     new SonicRailMode(),
-    createPlaceholderMode({
-      id: 'blink',
-      name: 'Blink',
-      shortName: 'Blink',
-      bank: -1,
-      faceSlot: 1,
-      color: '#a855f7',
-      accentColor: '#d8b4fe',
-      controls: { primary: 'Blink', secondary: 'Redirect', utility: 'Warp' },
-    }),
+    new BlinkMode(),
     createPlaceholderMode({
       id: 'gravity-shift',
       name: 'Gravity',
