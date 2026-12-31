@@ -1,13 +1,19 @@
 export type InputDeviceType = 'kbm' | 'gamepad';
 
-export type InputProfile = 'kbm' | 'switch-pro' | 'generic-gamepad';
+export type InputProfile =
+  | 'kbm'
+  | 'playstation'
+  | 'xbox'
+  | 'switch-pro'
+  | 'generic-gamepad';
 
 export const ACTION_NAMES = [
   'jump',
-  'swing',
-  'slide',
-  'zip',
-  'boost',
+  'primary',
+  'secondary',
+  'utility',
+  'modeWheel',
+  'slowMo',
   'recenter',
   'reset',
 ] as const;
@@ -37,6 +43,14 @@ export interface InputSnapshot {
   /** True when lookX/lookY came from mouse delta this tick rather than continuous stick rate. */
   lookIsDelta: boolean;
 
+  /** Direct keyboard mode quick-select index [0..11], or -1 if none pressed this tick. */
+  quickModeIndex: number;
+  /**
+   * Face button pressed this tick in physical diamond order:
+   * 0 = Top (△ / Y / X), 1 = Right (◯ / B / A), 2 = Bottom (✕ / A / B), 3 = Left (◻ / X / Y), -1 = none.
+   */
+  faceJustPressed: -1 | 0 | 1 | 2 | 3;
+
   activeDevice: InputDeviceType;
   profile: InputProfile;
   gamepadConnected: boolean;
@@ -47,37 +61,75 @@ export interface InputSnapshot {
 }
 
 const GLYPHS: Record<InputProfile, Record<ActionName, string>> = {
+  playstation: {
+    jump: '✕',
+    primary: 'R2',
+    secondary: 'L2',
+    utility: 'R1',
+    modeWheel: 'L1',
+    slowMo: '△',
+    recenter: '◻',
+    reset: 'Share',
+  },
+  xbox: {
+    jump: 'A',
+    primary: 'RT',
+    secondary: 'LT',
+    utility: 'RB',
+    modeWheel: 'LB',
+    slowMo: 'Y',
+    recenter: 'X',
+    reset: 'View',
+  },
   'switch-pro': {
     jump: 'B',
-    swing: 'ZR',
-    slide: 'ZL / A',
-    zip: 'R',
-    boost: 'L',
+    primary: 'ZR',
+    secondary: 'ZL',
+    utility: 'R',
+    modeWheel: 'L',
+    slowMo: 'X',
     recenter: 'Y',
     reset: '−',
   },
   'generic-gamepad': {
-    jump: 'A',
-    swing: 'RT',
-    slide: 'LT / B',
-    zip: 'RB',
-    boost: 'LB',
-    recenter: 'X',
+    jump: '▼',
+    primary: 'R2',
+    secondary: 'L2',
+    utility: 'R1',
+    modeWheel: 'L1',
+    slowMo: '▲',
+    recenter: '◀',
     reset: 'Back',
   },
   kbm: {
     jump: 'Space',
-    swing: 'LMB / E',
-    slide: 'Shift / C',
-    zip: 'RMB / Q',
-    boost: 'F',
+    primary: 'LMB / E',
+    secondary: 'Shift / RMB',
+    utility: 'Q',
+    modeWheel: 'Tab',
+    slowMo: 'F / Alt',
     recenter: 'V',
     reset: 'R',
   },
 };
 
+/** Physical diamond face-button labels [Top, Right, Bottom, Left] per controller family. */
+const FACE_DIAMOND_GLYPHS: Record<InputProfile, readonly [string, string, string, string]> = {
+  playstation: ['△', '◯', '✕', '◻'],
+  xbox: ['Y', 'B', 'A', 'X'],
+  'switch-pro': ['X', 'A', 'B', 'Y'],
+  'generic-gamepad': ['▲', '▶', '▼', '◀'],
+  kbm: ['I', 'L', 'K', 'J'],
+};
+
 export function getActionGlyph(action: ActionName, profile: InputProfile): string {
   return GLYPHS[profile][action];
+}
+
+export function getFaceDiamondGlyphs(
+  profile: InputProfile,
+): readonly [string, string, string, string] {
+  return FACE_DIAMOND_GLYPHS[profile];
 }
 
 export function createEmptySnapshot(): InputSnapshot {
@@ -97,6 +149,8 @@ export function createEmptySnapshot(): InputSnapshot {
     lookX: 0,
     lookY: 0,
     lookIsDelta: false,
+    quickModeIndex: -1,
+    faceJustPressed: -1,
     activeDevice: 'kbm',
     profile: 'kbm',
     gamepadConnected: false,

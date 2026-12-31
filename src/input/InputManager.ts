@@ -8,28 +8,62 @@ import {
 } from './InputState';
 
 export interface InputManagerOptions {
-  /** Inner radial stick deadzone (default 0.14 — filters Switch Pro center drift). */
   stickDeadzoneInner?: number;
-  /** Outer radial stick deadzone (default 0.95 — ensures full 1.0 reach on diagonals). */
   stickDeadzoneOuter?: number;
-  /** Move stick response exponent (default 1.15). */
   moveCurve?: number;
-  /** Look stick response exponent (default 1.35). */
   lookCurve?: number;
-  /** Analog trigger activation threshold (default 0.15). */
   triggerThreshold?: number;
-  /** Mouse look sensitivity multiplier (default 0.0022 rad/px equivalent). */
   mouseSensitivity?: number;
-  /** Invert Y look axis (default false). */
   invertLookY?: boolean;
 }
 
-const SWITCH_PRO_REGEX = /pro controller|nintendo|057e/i;
+const SWITCH_PRO_REGEX = /pro controller|nintendo|057e|joy-con/i;
+const PLAYSTATION_REGEX = /dualsense|dualshock|sony|054c|wireless controller|ps4|ps5/i;
+const XBOX_REGEX = /xbox|xinput|045e|microsoft/i;
+
+const IS_MAC =
+  typeof navigator !== 'undefined' &&
+  /mac/i.test(navigator.platform || navigator.userAgent);
+
+const QUICK_MODE_KEYS: Record<string, number> = {
+  Digit1: 0,
+  Digit2: 1,
+  Digit3: 2,
+  Digit4: 3,
+  Digit5: 4,
+  Digit6: 5,
+  Digit7: 6,
+  Digit8: 7,
+  Digit9: 8,
+  Digit0: 9,
+  Minus: 10,
+  Equal: 11,
+};
+
+function detectGamepadProfile(id: string): Exclude<InputProfile, 'kbm'> {
+  if (SWITCH_PRO_REGEX.test(id)) return 'switch-pro';
+  if (PLAYSTATION_REGEX.test(id)) return 'playstation';
+  if (XBOX_REGEX.test(id)) return 'xbox';
+  return 'generic-gamepad';
+}
 
 /**
- * Applies a scaled radial deadzone + exponential response curve to a 2D stick vector.
- * Eliminates axial snapping and handles Switch Pro Controller center drift cleanly.
+ * Returns the Web Gamepad button indices for physical diamond positions
+ * [Top, Right, Bottom, Left].
+ *
+ * Standard mapping (PlayStation / Xbox / Windows): [3, 1, 0, 2].
+ * macOS Nintendo Switch Pro HID/GameController layer swaps A/B (0<->1) and X/Y (2<->3),
+ * so physical [Top=X, Right=A, Bottom=B, Left=Y] maps to [2, 0, 1, 3].
  */
+function getPhysicalFaceIndices(
+  profile: Exclude<InputProfile, 'kbm'>,
+): readonly [number, number, number, number] {
+  if (profile === 'switch-pro' && IS_MAC) {
+    return [2, 0, 1, 3];
+  }
+  return [3, 1, 0, 2];
+}
+
 function applyRadialDeadzone(
   rawX: number,
   rawY: number,
@@ -55,12 +89,8 @@ function applyRadialDeadzone(
 }
 
 /**
- * Unified dual-input manager supporting:
- * 1. Nintendo Switch Pro Controller (and any standard Web Gamepad) on macOS/desktop
- * 2. Pointer Lock Keyboard & Mouse
- *
- * Designed for deterministic fixed-timestep polling: mouse deltas and quick key/button
- * presses are latched between ticks and consumed cleanly on each `poll()` call.
+ * Unified dual-input manager supporting PlayStation, Xbox, Nintendo Switch Pro,
+ * generic gamepads, and Pointer Lock Keyboard & Mouse.
  */
 export class InputManager {
   private readonly canvas: HTMLCanvasElement;
@@ -76,13 +106,15 @@ export class InputManager {
   private readonly keysDown = new Set<string>();
   private readonly mouseButtonsDown = new Set<number>();
   private readonly latchedPresses = new Set<ActionName>();
+  private latchedQuickMode = -1;
+  private latchedFaceButton: -1 | 0 | 1 | 2 | 3 = -1;
+  private readonly prevGpFace = [false, false, false, false];
 
   private activeDevice: InputDeviceType = 'kbm';
   private activeGamepadIndex: number | null = null;
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
 
-  // Scratch vectors to keep poll() zero-allocation
   private readonly stickLeft = { x: 0, y: 0 };
   private readonly stickRight = { x: 0, y: 0 };
 
@@ -112,20 +144,21 @@ export class InputManager {
     this.scanConnectedGamepads();
   }
 
-  /** Request Pointer Lock on the canvas for Keyboard & Mouse look control. */
   public requestPointerLock(): void {
     if (document.pointerLockElement !== this.canvas) {
       this.canvas.requestPointerLock?.();
     }
   }
 
-  /** Poll all devices and return the latest zero-allocation InputSnapshot for this fixed tick. */
   public poll(): Readonly<InputSnapshot> {
     const gp = this.getActiveGamepad();
     const gpConnected = gp !== null;
-    const isSwitchPro = gpConnected && SWITCH_PRO_REGEX.test(gp.id);
+    const gpProfile: Exclude<InputProfile, 'kbm'> = gp
+      ? detectGamepadProfile(gp.id)
+      : 'generic-gamepad';
+    const faceIndices = getPhysicalFaceIndices(gpProfile);
 
-    // 1. Sample Gamepad
+    // 1. Sample Gamepad sticks
     let gpMoveX = 0;
     let gpMoveY = 0;
     let gpLookX = 0;
@@ -140,7 +173,7 @@ export class InputManager {
 
       applyRadialDeadzone(
         rawLX,
-        -rawLY, // Web Gamepad Y is down = +1; convert to forward = +1
+        -rawLY,
         this.deadzoneInner,
         this.deadzoneOuter,
         this.moveCurve,
@@ -191,7 +224,7 @@ export class InputManager {
 
     // 3. Evaluate Actions (union of Gamepad + KB/M)
     for (const action of ACTION_NAMES) {
-      const gpVal = gp ? this.readGamepadAction(gp, action) : 0;
+      const gpVal = gp ? this.readGamepadAction(gp, action, faceIndices) : 0;
       const kbmVal = this.readKbmAction(action);
 
       if (gpVal >= this.triggerThreshold) {
@@ -213,6 +246,30 @@ export class InputManager {
     }
     this.latchedPresses.clear();
 
+    this.snapshot.quickModeIndex = this.latchedQuickMode;
+    this.latchedQuickMode = -1;
+
+    // Physical diamond face-button edge detection: 0=Top, 1=Right, 2=Bottom, 3=Left
+    let facePressed: -1 | 0 | 1 | 2 | 3 = this.latchedFaceButton;
+    this.latchedFaceButton = -1;
+    if (gp) {
+      for (let slot = 0 as 0 | 1 | 2 | 3; slot < 4; slot = (slot + 1) as 0 | 1 | 2 | 3) {
+        const b = gp.buttons[faceIndices[slot]];
+        const down = Boolean(b && (b.pressed || b.value >= this.triggerThreshold));
+        if (down && !this.prevGpFace[slot]) {
+          facePressed = slot;
+          gpAnyInput = true;
+        }
+        this.prevGpFace[slot] = down;
+      }
+    } else {
+      this.prevGpFace[0] = false;
+      this.prevGpFace[1] = false;
+      this.prevGpFace[2] = false;
+      this.prevGpFace[3] = false;
+    }
+    this.snapshot.faceJustPressed = facePressed;
+
     // 4. Hot-swap active device
     if (gpAnyInput) {
       this.activeDevice = 'gamepad';
@@ -225,7 +282,7 @@ export class InputManager {
       this.activeDevice = 'kbm';
     }
 
-    // 5. Merge Move & Look axes cleanly
+    // 5. Merge Move & Look axes
     const useGpMove = Math.abs(gpMoveX) > 0 || Math.abs(gpMoveY) > 0;
     this.snapshot.moveX = useGpMove ? gpMoveX : kbMoveX;
     this.snapshot.moveY = useGpMove ? gpMoveY : kbMoveY;
@@ -242,13 +299,9 @@ export class InputManager {
     }
 
     // 6. Metadata & profile
-    let profile: InputProfile = 'kbm';
-    if (this.activeDevice === 'gamepad' && gpConnected) {
-      profile = isSwitchPro ? 'switch-pro' : 'generic-gamepad';
-    }
-
     this.snapshot.activeDevice = this.activeDevice;
-    this.snapshot.profile = profile;
+    this.snapshot.profile =
+      this.activeDevice === 'gamepad' && gpConnected ? gpProfile : 'kbm';
     this.snapshot.gamepadConnected = gpConnected;
     this.snapshot.gamepadName = gp?.id ?? '';
     this.snapshot.pointerLocked = document.pointerLockElement === this.canvas;
@@ -272,37 +325,46 @@ export class InputManager {
   }
 
   /**
-   * Standard Web Gamepad mapping tailored for Nintendo Switch Pro Controller:
-   *  buttons[0] = Bottom face (Switch B) -> Jump
-   *  buttons[1] = Right face  (Switch A) -> Slide / Crouch (alt)
-   *  buttons[2] = Left face   (Switch Y) -> Recenter Camera
-   *  buttons[4] = Left bumper (Switch L) -> Boost / Skate Push
-   *  buttons[5] = Right bumper(Switch R) -> Web-Zip / Point Launch
-   *  buttons[6] = Left trigger(Switch ZL)-> Slide / Crouch
-   *  buttons[7] = Right trigger(Switch ZR)-> Swing / Grapple
-   *  buttons[8] = Select/Minus           -> Reset Position
-   *  buttons[10]= L3                     -> Boost / Skate Push (alt)
+   * Consistent physical layout across PlayStation, Xbox, and Nintendo Switch Pro:
+   *  faceIndices = [Top, Right, Bottom, Left]
+   *   Bottom (✕ / A / B)  -> Jump
+   *   Right  (◯ / B / A)  -> Secondary (alt)
+   *   Left   (◻ / X / Y)  -> Recenter Camera
+   *   Top    (△ / Y / X)  -> Focus Slow-Mo
+   *   L1 / LB / L  (4)    -> Mode Selector (Hold) / Quick-Swap (Tap)
+   *   R1 / RB / R  (5)    -> Utility
+   *   L2 / LT / ZL (6)    -> Secondary
+   *   R2 / RT / ZR (7)    -> Primary
+   *   Select / −   (8)    -> Reset
    */
-  private readGamepadAction(gp: Gamepad, action: ActionName): number {
+  private readGamepadAction(
+    gp: Gamepad,
+    action: ActionName,
+    faceIndices: readonly [number, number, number, number],
+  ): number {
     const btn = (index: number): number => {
       const b = gp.buttons[index];
       if (!b) return 0;
       return b.pressed ? Math.max(b.value, 1) : b.value;
     };
 
+    const [topIdx, rightIdx, bottomIdx, leftIdx] = faceIndices;
+
     switch (action) {
       case 'jump':
-        return btn(0);
-      case 'swing':
+        return btn(bottomIdx);
+      case 'primary':
         return btn(7);
-      case 'slide':
-        return Math.max(btn(6), btn(1));
-      case 'zip':
+      case 'secondary':
+        return Math.max(btn(6), btn(rightIdx));
+      case 'utility':
         return btn(5);
-      case 'boost':
-        return Math.max(btn(4), btn(10));
+      case 'modeWheel':
+        return btn(4);
+      case 'slowMo':
+        return btn(topIdx);
       case 'recenter':
-        return btn(2);
+        return btn(leftIdx);
       case 'reset':
         return btn(8);
     }
@@ -312,19 +374,25 @@ export class InputManager {
     switch (action) {
       case 'jump':
         return this.keysDown.has('Space') ? 1 : 0;
-      case 'swing':
+      case 'primary':
         return this.mouseButtonsDown.has(0) || this.keysDown.has('KeyE') ? 1 : 0;
-      case 'slide':
-        return this.keysDown.has('ShiftLeft') ||
+      case 'secondary':
+        return this.mouseButtonsDown.has(2) ||
+          this.keysDown.has('ShiftLeft') ||
           this.keysDown.has('ShiftRight') ||
-          this.keysDown.has('KeyC') ||
-          this.keysDown.has('ControlLeft')
+          this.keysDown.has('KeyC')
           ? 1
           : 0;
-      case 'zip':
-        return this.mouseButtonsDown.has(2) || this.keysDown.has('KeyQ') ? 1 : 0;
-      case 'boost':
-        return this.keysDown.has('KeyF') ? 1 : 0;
+      case 'utility':
+        return this.keysDown.has('KeyQ') ? 1 : 0;
+      case 'modeWheel':
+        return this.keysDown.has('Tab') ? 1 : 0;
+      case 'slowMo':
+        return this.keysDown.has('KeyF') ||
+          this.keysDown.has('AltLeft') ||
+          this.keysDown.has('AltRight')
+          ? 1
+          : 0;
       case 'recenter':
         return this.keysDown.has('KeyV') ? 1 : 0;
       case 'reset':
@@ -337,16 +405,19 @@ export class InputManager {
       case 'Space':
         return 'jump';
       case 'KeyE':
-        return 'swing';
+        return 'primary';
       case 'ShiftLeft':
       case 'ShiftRight':
       case 'KeyC':
-      case 'ControlLeft':
-        return 'slide';
+        return 'secondary';
       case 'KeyQ':
-        return 'zip';
+        return 'utility';
+      case 'Tab':
+        return 'modeWheel';
       case 'KeyF':
-        return 'boost';
+      case 'AltLeft':
+      case 'AltRight':
+        return 'slowMo';
       case 'KeyV':
         return 'recenter';
       case 'KeyR':
@@ -402,6 +473,9 @@ export class InputManager {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (
       event.code === 'Space' ||
+      event.code === 'Tab' ||
+      event.code === 'AltLeft' ||
+      event.code === 'AltRight' ||
       event.code === 'ArrowUp' ||
       event.code === 'ArrowDown' ||
       event.code === 'ArrowLeft' ||
@@ -415,6 +489,14 @@ export class InputManager {
       if (action) {
         this.latchedPresses.add(action);
       }
+      const quickIdx = QUICK_MODE_KEYS[event.code];
+      if (quickIdx !== undefined) {
+        this.latchedQuickMode = quickIdx;
+      }
+      if (event.code === 'KeyI' || event.code === 'ArrowUp') this.latchedFaceButton = 0;
+      else if (event.code === 'KeyL' || event.code === 'ArrowRight') this.latchedFaceButton = 1;
+      else if (event.code === 'KeyK' || event.code === 'ArrowDown') this.latchedFaceButton = 2;
+      else if (event.code === 'KeyJ' || event.code === 'ArrowLeft') this.latchedFaceButton = 3;
     }
     this.keysDown.add(event.code);
     this.activeDevice = 'kbm';
@@ -428,6 +510,8 @@ export class InputManager {
     this.keysDown.clear();
     this.mouseButtonsDown.clear();
     this.latchedPresses.clear();
+    this.latchedQuickMode = -1;
+    this.latchedFaceButton = -1;
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
   };
@@ -450,7 +534,6 @@ export class InputManager {
 
   private readonly onMouseMove = (event: MouseEvent): void => {
     if (document.pointerLockElement !== this.canvas) return;
-    // Clamp absurd spikes that occasionally happen on pointer lock acquisition
     const dx = Math.max(-250, Math.min(250, event.movementX));
     const dy = Math.max(-250, Math.min(250, event.movementY));
     this.mouseDeltaX += dx;
@@ -461,8 +544,8 @@ export class InputManager {
   private readonly onMouseDown = (event: MouseEvent): void => {
     if (document.pointerLockElement !== this.canvas) return;
     if (!this.mouseButtonsDown.has(event.button)) {
-      if (event.button === 0) this.latchedPresses.add('swing');
-      if (event.button === 2) this.latchedPresses.add('zip');
+      if (event.button === 0) this.latchedPresses.add('primary');
+      if (event.button === 2) this.latchedPresses.add('secondary');
     }
     this.mouseButtonsDown.add(event.button);
     this.activeDevice = 'kbm';

@@ -4,68 +4,124 @@ import {
   type InputSnapshot,
   getActionGlyph,
 } from '../input/InputState';
+import type { MovementMode } from '../movement/MovementMode';
 
-const HUD_ACTIONS: Array<{ action: ActionName; label: string }> = [
-  { action: 'swing', label: 'Swing' },
-  { action: 'slide', label: 'Slide' },
-  { action: 'jump', label: 'Jump' },
-  { action: 'zip', label: 'Zip' },
-  { action: 'boost', label: 'Boost' },
+interface HudSlotDef {
+  action: ActionName;
+  defaultLabel: string;
+}
+
+const HUD_SLOTS: HudSlotDef[] = [
+  { action: 'primary', defaultLabel: 'Primary' },
+  { action: 'secondary', defaultLabel: 'Secondary' },
+  { action: 'jump', defaultLabel: 'Jump' },
+  { action: 'utility', defaultLabel: 'Utility' },
+  { action: 'modeWheel', defaultLabel: 'Modes' },
+  { action: 'slowMo', defaultLabel: 'Slow-Mo' },
 ];
 
 /**
- * Lightweight, DOM-minimal HUD displaying the active input device
- * (Switch Pro Controller / Gamepad / KB+M), pointer-lock hint, and live action glyphs.
+ * Clean, high-contrast game HUD with mode indicator, speed, slow-mo state,
+ * device tag, and dynamic mode-specific control glyphs.
  */
 export class InputHud {
   private readonly deviceEl: HTMLElement | null;
+  private readonly modeEl: HTMLElement | null;
+  private readonly speedEl: HTMLElement | null;
+  private readonly slowMoEl: HTMLElement | null;
   private readonly hintEl: HTMLElement | null;
-  private readonly axesEl: HTMLElement | null;
   private readonly actionPills = new Map<
     ActionName,
-    { root: HTMLElement; glyph: HTMLElement }
+    { root: HTMLElement; glyph: HTMLElement; label: HTMLElement }
   >();
 
   private lastProfile: InputProfile | null = null;
+  private lastModeId = '';
   private lastDeviceText = '';
-  private lastHintText = '';
+  private lastHintVisible = true;
+  private lastSlowMo = false;
 
   constructor() {
     this.deviceEl = document.querySelector<HTMLElement>('#hud-device');
+    this.modeEl = document.querySelector<HTMLElement>('#hud-mode-name');
+    this.speedEl = document.querySelector<HTMLElement>('#hud-speed');
+    this.slowMoEl = document.querySelector<HTMLElement>('#hud-slowmo');
     this.hintEl = document.querySelector<HTMLElement>('#hud-hint');
-    this.axesEl = document.querySelector<HTMLElement>('#hud-axes');
 
     const bar = document.querySelector<HTMLElement>('#hud-actions');
     if (bar) {
       bar.replaceChildren();
-      for (const { action, label } of HUD_ACTIONS) {
+      for (const slot of HUD_SLOTS) {
         const pill = document.createElement('div');
         pill.className = 'action-pill';
 
         const glyph = document.createElement('kbd');
         glyph.className = 'action-glyph';
-        glyph.textContent = getActionGlyph(action, 'kbm');
+        glyph.textContent = getActionGlyph(slot.action, 'kbm');
 
         const text = document.createElement('span');
         text.className = 'action-label';
-        text.textContent = label;
+        text.textContent = slot.defaultLabel;
 
         pill.append(glyph, text);
         bar.append(pill);
-        this.actionPills.set(action, { root: pill, glyph });
+        this.actionPills.set(slot.action, { root: pill, glyph, label: text });
       }
     }
   }
 
-  public update(input: Readonly<InputSnapshot>): void {
-    // 1. Device badge
-    let deviceText = 'Keyboard & Mouse';
-    if (input.profile === 'switch-pro') {
-      deviceText = 'Switch Pro Controller';
+  public update(
+    input: Readonly<InputSnapshot>,
+    mode: MovementMode,
+    speedMetersPerSec: number,
+    timeScale: number,
+    slowMoActive: boolean,
+  ): void {
+    // 1. Active mode block & dynamic control labels
+    if (mode.id !== this.lastModeId) {
+      this.lastModeId = mode.id;
+      if (this.modeEl) {
+        this.modeEl.textContent = mode.name;
+      }
+      document.documentElement.style.setProperty('--mode-color', mode.color);
+      document.documentElement.style.setProperty('--mode-accent', mode.accentColor);
+
+      const p = this.actionPills.get('primary');
+      if (p) p.label.textContent = mode.controls.primary;
+      const s = this.actionPills.get('secondary');
+      if (s) s.label.textContent = mode.controls.secondary;
+      const u = this.actionPills.get('utility');
+      if (u) u.label.textContent = mode.controls.utility;
+    }
+
+    // 2. Speedometer
+    if (this.speedEl) {
+      const kmh = Math.round(speedMetersPerSec * 3.6);
+      this.speedEl.textContent = `${kmh} KM/H`;
+    }
+
+    // 3. Slow-Mo badge
+    if (slowMoActive !== this.lastSlowMo || (slowMoActive && this.slowMoEl)) {
+      this.lastSlowMo = slowMoActive;
+      if (this.slowMoEl) {
+        this.slowMoEl.hidden = !slowMoActive;
+        if (slowMoActive) {
+          this.slowMoEl.textContent = `SLOW-MO ${timeScale.toFixed(2)}×`;
+        }
+      }
+      document.body.classList.toggle('is-slowmo', slowMoActive);
+    }
+
+    // 4. Device tag
+    let deviceText = 'KB + MOUSE';
+    if (input.profile === 'playstation') {
+      deviceText = 'PLAYSTATION';
+    } else if (input.profile === 'xbox') {
+      deviceText = 'XBOX';
+    } else if (input.profile === 'switch-pro') {
+      deviceText = 'SWITCH PRO';
     } else if (input.profile === 'generic-gamepad') {
-      deviceText = 'Gamepad';
-    } else if (input.gamepadConnected) {
-      deviceText = 'KB+M (Controller Ready)';
+      deviceText = 'GAMEPAD';
     }
 
     if (this.deviceEl && deviceText !== this.lastDeviceText) {
@@ -73,20 +129,14 @@ export class InputHud {
       this.lastDeviceText = deviceText;
     }
 
-    // 2. Pointer lock / controller hint
-    let hintText = '';
-    if (input.activeDevice === 'kbm' && !input.pointerLocked) {
-      hintText = 'Click viewport to lock mouse · or press any controller button';
-    } else if (input.activeDevice === 'kbm' && input.pointerLocked) {
-      hintText = 'Esc to unlock mouse';
-    }
-    if (this.hintEl && hintText !== this.lastHintText) {
-      this.hintEl.textContent = hintText;
-      this.hintEl.hidden = hintText.length === 0;
-      this.lastHintText = hintText;
+    // 5. Show minimal pointer-lock hint only when needed in KB+M
+    const showHint = input.activeDevice === 'kbm' && !input.pointerLocked;
+    if (this.hintEl && showHint !== this.lastHintVisible) {
+      this.hintEl.hidden = !showHint;
+      this.lastHintVisible = showHint;
     }
 
-    // 3. Action glyphs on profile switch
+    // 6. Action glyphs on profile switch
     if (input.profile !== this.lastProfile) {
       for (const [action, els] of this.actionPills) {
         els.glyph.textContent = getActionGlyph(action, input.profile);
@@ -94,18 +144,9 @@ export class InputHud {
       this.lastProfile = input.profile;
     }
 
-    // 4. Active pressed highlight
+    // 7. Pressed highlight
     for (const [action, els] of this.actionPills) {
       els.root.classList.toggle('is-active', input.actions[action].pressed);
-    }
-
-    // 5. Compact live stick/axis telemetry
-    if (this.axesEl) {
-      const mx = input.moveX.toFixed(2);
-      const my = input.moveY.toFixed(2);
-      const lx = input.lookX.toFixed(2);
-      const ly = input.lookY.toFixed(2);
-      this.axesEl.textContent = `MOVE (${mx}, ${my}) · LOOK (${lx}, ${ly})`;
     }
   }
 }

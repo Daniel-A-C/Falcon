@@ -3,26 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Falcon — Third-Person Movement Tech Demo</title>
+    <title>Falcon</title>
   </head>
   <body>
     <canvas id="falcon-canvas" aria-label="Falcon 3D viewport"></canvas>
 
+    <div id="mode-burst" aria-hidden="true"></div>
+    <div id="slowmo-vignette" aria-hidden="true"></div>
+
     <div id="hud" aria-live="polite">
       <div class="hud-row">
-        <div class="hud-badge">
-          <span class="hud-title">FALCON</span>
-          <span id="hud-stats" class="hud-stats">60 FPS · 60 Hz sim</span>
+        <div class="hud-box hud-mode-box">
+          <span id="hud-mode-name" class="hud-mode-name">Web Swing</span>
         </div>
-        <div class="hud-badge">
-          <span id="hud-device" class="hud-device">Keyboard &amp; Mouse</span>
+        <div class="hud-box">
+          <span id="hud-speed" class="hud-speed">0 KM/H</span>
         </div>
+        <div class="hud-box hud-meta-box">
+          <span id="hud-device" class="hud-device">KB + MOUSE</span>
+          <span id="hud-stats" class="hud-stats">60 FPS</span>
+        </div>
+        <div id="hud-slowmo" class="hud-box hud-slowmo-box" hidden>SLOW-MO 0.25×</div>
       </div>
-      <div id="hud-axes" class="hud-axes">MOVE (0.00, 0.00) · LOOK (0.00, 0.00)</div>
+    </div>
+
+    <!-- 3-Bank x 4-Face-Button Diamond Selector (Hold L + Stick Left/Neutral/Right + X/A/B/Y) -->
+    <div id="mode-selector" hidden aria-label="Mode Selector">
+      <div id="selector-banks" class="selector-banks"></div>
     </div>
 
     <div id="hud-bottom">
-      <div id="hud-hint" class="hud-hint">Click viewport to lock mouse · or press any controller button</div>
+      <div id="hud-hint" class="hud-hint">CLICK TO LOCK MOUSE</div>
       <div id="hud-actions" class="hud-actions"></div>
     </div>
 

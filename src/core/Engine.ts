@@ -2,17 +2,23 @@ export interface EngineStats {
   fps: number;
   simHz: number;
   frameTimeMs: number;
+  timeScale: number;
 }
 
 export interface EngineCallbacks {
-  onFixedUpdate: (dt: number) => void;
+  /**
+   * Fixed-timestep tick.
+   * - `simDt`: scaled by current `timeScale` (use for physics & movement).
+   * - `realDt`: unscaled fixed step (use for camera, slow-mo & radial wheel UI).
+   */
+  onFixedUpdate: (simDt: number, realDt: number) => void;
   onRender: (alpha: number, frameDt: number) => void;
   onStats?: (stats: EngineStats) => void;
 }
 
 /**
- * Deterministic fixed-timestep game loop with variable-rate rendering
- * and interpolation alpha for smooth motion across 60Hz / 120Hz+ displays.
+ * Deterministic fixed-timestep game loop with smooth time-dilation support
+ * and variable-rate rendering with interpolation alpha.
  */
 export class Engine {
   public readonly fixedDt: number;
@@ -24,6 +30,9 @@ export class Engine {
   private lastTimeMs = 0;
   private accumulator = 0;
 
+  private targetTimeScale = 1;
+  private currentTimeScale = 1;
+
   private fpsFrames = 0;
   private fpsAccumMs = 0;
   private lastFrameMs = 16.67;
@@ -31,6 +40,14 @@ export class Engine {
   constructor(callbacks: EngineCallbacks, simHz = 60) {
     this.callbacks = callbacks;
     this.fixedDt = 1 / simHz;
+  }
+
+  public setTargetTimeScale(scale: number): void {
+    this.targetTimeScale = Math.max(0.05, Math.min(2.0, scale));
+  }
+
+  public getTimeScale(): number {
+    return this.currentTimeScale;
   }
 
   public start(): void {
@@ -58,7 +75,14 @@ export class Engine {
     this.accumulator += frameDt;
 
     while (this.accumulator >= this.fixedDt) {
-      this.callbacks.onFixedUpdate(this.fixedDt);
+      // Smoothly ease timeScale in real time so slow-mo transitions feel crisp
+      const ease = 1 - Math.exp(-18 * this.fixedDt);
+      this.currentTimeScale += (this.targetTimeScale - this.currentTimeScale) * ease;
+      if (Math.abs(this.targetTimeScale - this.currentTimeScale) < 0.005) {
+        this.currentTimeScale = this.targetTimeScale;
+      }
+
+      this.callbacks.onFixedUpdate(this.fixedDt * this.currentTimeScale, this.fixedDt);
       this.accumulator -= this.fixedDt;
     }
 
@@ -73,6 +97,7 @@ export class Engine {
         fps,
         simHz: Math.round(1 / this.fixedDt),
         frameTimeMs: Number(this.lastFrameMs.toFixed(1)),
+        timeScale: Number(this.currentTimeScale.toFixed(2)),
       });
       this.fpsFrames = 0;
       this.fpsAccumMs = 0;

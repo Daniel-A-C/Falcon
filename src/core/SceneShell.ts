@@ -12,6 +12,8 @@ export class SceneShell {
   public readonly camera: THREE.PerspectiveCamera;
   public readonly world: CollisionWorld;
   public readonly playerMesh: THREE.Group;
+  private readonly playerBodyMat: THREE.MeshStandardMaterial;
+  private readonly playerVisorMat: THREE.MeshStandardMaterial;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -115,26 +117,30 @@ export class SceneShell {
     this.addRampBlock(new THREE.Vector3(0, 0, -14), 8, 3.2, 12, '-z', rampMat);
     this.addRampBlock(new THREE.Vector3(14, 0, -6), 7, 2.5, 10, '+x', rampMat);
 
-    // Player capsule stand-in (replaced by full rig in FLC-10)
+    // Player capsule stand-in (replaced by full wizard/character rig in FLC-10)
     this.playerMesh = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: '#38bdf8',
-      emissive: '#0284c7',
-      emissiveIntensity: 0.25,
+    this.playerBodyMat = new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      emissive: '#ef4444',
+      emissiveIntensity: 0.28,
       roughness: 0.3,
       metalness: 0.4,
     });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.96, 8, 16), bodyMat);
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.42, 0.96, 8, 16),
+      this.playerBodyMat,
+    );
     body.castShadow = true;
     this.playerMesh.add(body);
 
+    this.playerVisorMat = new THREE.MeshStandardMaterial({
+      color: '#f8fafc',
+      emissive: '#fca5a5',
+      emissiveIntensity: 0.65,
+    });
     const visor = new THREE.Mesh(
       new THREE.BoxGeometry(0.48, 0.18, 0.25),
-      new THREE.MeshStandardMaterial({
-        color: '#f8fafc',
-        emissive: '#7dd3fc',
-        emissiveIntensity: 0.5,
-      }),
+      this.playerVisorMat,
     );
     visor.position.set(0, 0.35, -0.34);
     this.playerMesh.add(visor);
@@ -142,6 +148,12 @@ export class SceneShell {
     this.scene.add(this.playerMesh);
 
     window.addEventListener('resize', this.handleResize);
+  }
+
+  public setPlayerTheme(colorHex: string, accentHex: string): void {
+    this.playerBodyMat.color.set(colorHex);
+    this.playerBodyMat.emissive.set(colorHex);
+    this.playerVisorMat.emissive.set(accentHex);
   }
 
   public render(): void {
