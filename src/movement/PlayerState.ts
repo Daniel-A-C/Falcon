@@ -80,6 +80,15 @@ export class PlayerState {
   public gravityAimActive = false;
   public readonly gravityAimDir = new THREE.Vector3(0, -1, 0);
 
+  // Modes 8-12 procedural visual hooks (Kart, Projectile, Jet-Boost, Burrow Drill)
+  public kartActive = false;
+  public kartDriftTier = 0; // 0..3
+  public jetThrusting = false;
+  public burrowing = false;
+  public projectileActive = false;
+  public readonly projectilePos = new THREE.Vector3();
+  public projectileColor = '#eab308';
+
   constructor(spawn: THREE.Vector3) {
     this.reset(spawn);
   }
@@ -130,6 +139,12 @@ export class PlayerState {
     this.warpAnchorPos.set(0, 0, 0);
     this.gravityAimActive = false;
     this.gravityAimDir.set(0, -1, 0);
+    this.kartActive = false;
+    this.kartDriftTier = 0;
+    this.jetThrusting = false;
+    this.burrowing = false;
+    this.projectileActive = false;
+    this.projectilePos.set(0, 0, 0);
     this.tetherAnchor.set(0, 0, 0);
     this.leftTetherActive = false;
     this.leftTetherAnchor.set(0, 0, 0);

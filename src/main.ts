@@ -28,7 +28,7 @@ const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'gravity-shift', {
+const controller = new MovementController(playerState, modes, 'summon-kart', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);
@@ -138,6 +138,13 @@ const engine = new Engine(
         playerState.gravityAimDir,
         playerState.gravityDir,
         playerState.gravityScale,
+        playerState.kartActive,
+        playerState.kartDriftTier,
+        playerState.jetThrusting,
+        playerState.burrowing,
+        playerState.projectileActive,
+        playerState.projectilePos,
+        playerState.projectileColor,
       );
       shell.render();
     },

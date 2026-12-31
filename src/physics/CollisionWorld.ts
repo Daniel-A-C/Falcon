@@ -65,6 +65,20 @@ export interface HomingTarget {
   };
 }
 
+export interface GelPatch {
+  readonly id: number;
+  readonly kind: 'bounce' | 'speed';
+  readonly position: THREE.Vector3;
+  readonly normal: THREE.Vector3;
+  readonly radius: number;
+}
+
+export interface BurrowVolume {
+  readonly id: number;
+  readonly min: THREE.Vector3;
+  readonly max: THREE.Vector3;
+}
+
 export type ParkourInteractable =
   | {
       readonly kind: 'ladder';
@@ -130,6 +144,9 @@ export class CollisionWorld {
   private readonly parkourInteractables: ParkourInteractable[] = [];
   private readonly grindRails: GrindRail[] = [];
   private readonly homingTargets: HomingTarget[] = [];
+  private readonly gelPatches: GelPatch[] = [];
+  private readonly burrowVolumes: BurrowVolume[] = [];
+  public gelVersion = 0;
   private nextId = 1;
 
   // Scratch state for zero-GC hot paths
@@ -501,6 +518,68 @@ export class CollisionWorld {
 
   public getHomingTargets(): readonly HomingTarget[] {
     return this.homingTargets;
+  }
+
+  public addGelPatch(
+    kind: 'bounce' | 'speed',
+    position: THREE.Vector3,
+    normal: THREE.Vector3,
+    radius = 4.2,
+  ): GelPatch {
+    // Cap at 32 live patches (FIFO recycle) so painting stays zero-lag
+    if (this.gelPatches.length >= 32) {
+      this.gelPatches.shift();
+    }
+    const patch: GelPatch = {
+      id: this.nextId++,
+      kind,
+      position: position.clone(),
+      normal: normal.clone().normalize(),
+      radius,
+    };
+    this.gelPatches.push(patch);
+    this.gelVersion++;
+    return patch;
+  }
+
+  public clearGelPatches(): void {
+    this.gelPatches.length = 0;
+    this.gelVersion++;
+  }
+
+  public getGelPatches(): readonly GelPatch[] {
+    return this.gelPatches;
+  }
+
+  public addBurrowVolume(min: THREE.Vector3, max: THREE.Vector3): BurrowVolume {
+    const vol: BurrowVolume = {
+      id: this.nextId++,
+      min: min.clone(),
+      max: max.clone(),
+    };
+    this.burrowVolumes.push(vol);
+    return vol;
+  }
+
+  /** Returns true if `pos` is inside any drillable Terracotta earth volume (or below y = 0.25 ground). */
+  public isInsideBurrowable(pos: THREE.Vector3, pad = 0): boolean {
+    if (pos.y <= 0.25 + pad && pos.y >= -18.0) {
+      return true;
+    }
+    for (let i = 0; i < this.burrowVolumes.length; i++) {
+      const v = this.burrowVolumes[i];
+      if (
+        pos.x >= v.min.x - pad &&
+        pos.x <= v.max.x + pad &&
+        pos.y >= v.min.y - pad &&
+        pos.y <= v.max.y + pad &&
+        pos.z >= v.min.z - pad &&
+        pos.z <= v.max.z + pad
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Advances all moving homing targets cleanly at the fixed physics clock. */

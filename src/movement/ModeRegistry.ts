@@ -1,48 +1,22 @@
-import { stepBaseLocomotion } from './BaseLocomotion';
 import { BlinkMode } from './modes/BlinkMode';
+import { BounceGelMode } from './modes/BounceGelMode';
+import { BurrowDigMode } from './modes/BurrowDigMode';
 import { GravityShiftMode } from './modes/GravityShiftMode';
+import { ImpulseRocketMode } from './modes/ImpulseRocketMode';
+import { JetBoostMode } from './modes/JetBoostMode';
 import { ParkourMode } from './modes/ParkourMode';
 import { SkateSkiMode } from './modes/SkateSkiMode';
 import { SonicRailMode } from './modes/SonicRailMode';
+import { SummonKartMode } from './modes/SummonKartMode';
 import { WebSwingMode } from './modes/WebSwingMode';
 import { WingsuitMode } from './modes/WingsuitMode';
-import type {
-  FaceSlot,
-  ModeBank,
-  ModeContext,
-  ModeControlLabels,
-  ModeId,
-  MovementMode,
-} from './MovementMode';
-
-interface PlaceholderSpec {
-  id: ModeId;
-  name: string;
-  shortName: string;
-  bank: ModeBank;
-  faceSlot: FaceSlot;
-  color: string;
-  accentColor: string;
-  controls: ModeControlLabels;
-}
-
-function createPlaceholderMode(spec: PlaceholderSpec): MovementMode {
-  return {
-    ...spec,
-    implemented: false,
-    onEnter() {},
-    onExit() {},
-    fixedUpdate(simDt: number, ctx: ModeContext) {
-      stepBaseLocomotion(simDt, ctx);
-    },
-  };
-}
+import type { MovementMode } from './MovementMode';
 
 /**
- * 12-mode roster mapped to 3 stick banks (Left / Center / Right) x 4 face buttons (X / A / B / Y).
- * - Center (Neutral): Web Swing (X), Skate/Ski (A), Wingsuit (B), Parkour (Y)
- * - Left (Stick ←):   Spin/Rail (X), Blink (A),     Gravity (B),  Kart (Y)
- * - Right (Stick →):  Bounce Gel (X), Rocket (A),   Jet-Boost (B), Burrow (Y)
+ * Complete 12-mode roster mapped to 3 stick banks (Left / Center / Right) x 4 face buttons.
+ * - Center (Neutral): Web Swing (△), Float/Ski (◯), Wingsuit (✕), Parkour (◻)
+ * - Left (Stick ←):   Spin/Rail (△), Blink (◯),     Gravity (✕),  Kart (◻)
+ * - Right (Stick →):  Bounce Gel (△), Rocket (◯),   Jet-Boost (✕), Burrow (◻)
  */
 export function createDefaultModes(): MovementMode[] {
   return [
@@ -56,57 +30,12 @@ export function createDefaultModes(): MovementMode[] {
     new SonicRailMode(),
     new BlinkMode(),
     new GravityShiftMode(),
-    createPlaceholderMode({
-      id: 'summon-kart',
-      name: 'Kart',
-      shortName: 'Kart',
-      bank: -1,
-      faceSlot: 3,
-      color: '#f59e0b',
-      accentColor: '#fcd34d',
-      controls: { primary: 'Drive', secondary: 'Drift', utility: 'Turbo' },
-    }),
+    new SummonKartMode(),
 
     // --- RIGHT BANK (Stick Right) ---
-    createPlaceholderMode({
-      id: 'bounce-gel',
-      name: 'Bounce Gel',
-      shortName: 'Gel',
-      bank: 1,
-      faceSlot: 0,
-      color: '#84cc16',
-      accentColor: '#bef264',
-      controls: { primary: 'Gel', secondary: 'Pound', utility: 'Clear' },
-    }),
-    createPlaceholderMode({
-      id: 'impulse-rocket',
-      name: 'Rocket',
-      shortName: 'Rocket',
-      bank: 1,
-      faceSlot: 1,
-      color: '#eab308',
-      accentColor: '#fde047',
-      controls: { primary: 'Rocket', secondary: 'Impulse', utility: 'Detonate' },
-    }),
-    createPlaceholderMode({
-      id: 'jet-boost',
-      name: 'Jet-Boost',
-      shortName: 'Jet',
-      bank: 1,
-      faceSlot: 2,
-      color: '#14b8a6',
-      accentColor: '#5eead4',
-      controls: { primary: 'Thrust', secondary: 'Hover', utility: 'Dash' },
-    }),
-    createPlaceholderMode({
-      id: 'burrow-dig',
-      name: 'Burrow Dig',
-      shortName: 'Burrow',
-      bank: 1,
-      faceSlot: 3,
-      color: '#d97706',
-      accentColor: '#fbbf24',
-      controls: { primary: 'Drill', secondary: 'Boost', utility: 'Pop' },
-    }),
+    new BounceGelMode(),
+    new ImpulseRocketMode(),
+    new JetBoostMode(),
+    new BurrowDigMode(),
   ];
 }

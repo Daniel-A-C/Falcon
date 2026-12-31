@@ -369,7 +369,7 @@ export class SkateSkiMode implements MovementMode {
     if (!wasGrounded && state.grounded) {
       const n = state.groundNormal;
       const impactIntoNormal = -_preImpactVel.dot(n);
-      const isSlope = n.y < 0.992;
+      const isSlope = n.dot(_gravUp) < 0.992;
 
       if (isSlope && impactIntoNormal > 3.0) {
         const gDotN = state.gravityDir.dot(n);
@@ -388,16 +388,9 @@ export class SkateSkiMode implements MovementMode {
             ctx.audio?.playLand(impactIntoNormal, false);
           }
         }
-      } else if (impactIntoNormal > 0) {
-        state.velocity.addScaledVector(n, impactIntoNormal);
-        if (impactIntoNormal > 3.5) {
-          ctx.audio?.playLand(impactIntoNormal, false);
-        }
-      }
-    } else if (state.grounded) {
-      const vn = state.velocity.dot(state.groundNormal);
-      if (vn < 0) {
-        state.velocity.addScaledVector(state.groundNormal, -vn);
+      } else if (impactIntoNormal > 3.5) {
+        // Note: applyWorldBoundsAndContacts already cancelled downward normal velocity!
+        ctx.audio?.playLand(impactIntoNormal, false);
       }
     }
 

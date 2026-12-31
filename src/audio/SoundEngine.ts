@@ -506,6 +506,76 @@ export class SoundEngine {
     this.tone(ctx, 'sine', 260, 130, 0.18, 0.18, now + 0.03);
   }
 
+  public playKartBoost(tier = 1): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pitch = 1 + Math.min(3, tier) * 0.14;
+    this.tone(ctx, 'sawtooth', 140 * pitch, 420 * pitch, 0.22, 0.18, now);
+    this.tone(ctx, 'triangle', 280 * pitch, 720 * pitch, 0.18, 0.14, now + 0.02);
+    this.noiseBurst(ctx, 2600, 0.2, 0.2, now);
+  }
+
+  public playKartEject(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Mechanical spring eject + high-altitude air launch
+    this.tone(ctx, 'square', 220, 880, 0.16, 0.18, now);
+    this.tone(ctx, 'sine', 440, 1280, 0.2, 0.15, now + 0.02);
+    this.noiseBurst(ctx, 3200, 0.18, 0.22, now);
+  }
+
+  public playGelSplatter(isSpeed = false): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'sine', isSpeed ? 480 : 320, isSpeed ? 220 : 140, 0.1, 0.16, now);
+    this.noiseBurst(ctx, isSpeed ? 2400 : 1500, 0.08, 0.14, now);
+  }
+
+  public playGelBounce(mega = false): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'sine', mega ? 140 : 190, mega ? 880 : 620, mega ? 0.24 : 0.16, 0.24, now);
+    this.tone(ctx, 'triangle', mega ? 320 : 400, mega ? 1240 : 880, 0.18, 0.14, now + 0.02);
+  }
+
+  public playRocketFire(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'sawtooth', 180, 90, 0.12, 0.16, now);
+    this.noiseBurst(ctx, 2200, 0.14, 0.18, now);
+  }
+
+  public playExplosion(isImpulse = false): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'sine', isImpulse ? 220 : 130, 36, 0.28, 0.28, now);
+    this.tone(ctx, 'sawtooth', isImpulse ? 420 : 160, 48, 0.22, 0.16, now);
+    this.noiseBurst(ctx, isImpulse ? 2800 : 1200, 0.24, 0.26, now);
+  }
+
+  public playJetSurge(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'sawtooth', 260, 640, 0.16, 0.15, now);
+    this.noiseBurst(ctx, 3400, 0.18, 0.2, now);
+  }
+
+  public playDrillBreach(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'sawtooth', 110, 460, 0.2, 0.2, now);
+    this.tone(ctx, 'triangle', 220, 680, 0.18, 0.14, now + 0.02);
+    this.noiseBurst(ctx, 1800, 0.22, 0.24, now);
+  }
+
   public dispose(): void {
     window.removeEventListener('pointerdown', this.unlock);
     window.removeEventListener('keydown', this.unlock);
