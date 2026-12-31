@@ -27,6 +27,8 @@ const HUD_SLOTS: HudSlotDef[] = [
 export class InputHud {
   private readonly deviceEl: HTMLElement | null;
   private readonly modeEl: HTMLElement | null;
+  private readonly subStateEl: HTMLElement | null;
+  private readonly reticleEl: HTMLElement | null;
   private readonly speedEl: HTMLElement | null;
   private readonly slowMoEl: HTMLElement | null;
   private readonly hintEl: HTMLElement | null;
@@ -37,6 +39,7 @@ export class InputHud {
 
   private lastProfile: InputProfile | null = null;
   private lastModeId = '';
+  private lastSubState = '';
   private lastDeviceText = '';
   private lastHintVisible = true;
   private lastSlowMo = false;
@@ -44,6 +47,8 @@ export class InputHud {
   constructor() {
     this.deviceEl = document.querySelector<HTMLElement>('#hud-device');
     this.modeEl = document.querySelector<HTMLElement>('#hud-mode-name');
+    this.subStateEl = document.querySelector<HTMLElement>('#hud-substate');
+    this.reticleEl = document.querySelector<HTMLElement>('#reticle');
     this.speedEl = document.querySelector<HTMLElement>('#hud-speed');
     this.slowMoEl = document.querySelector<HTMLElement>('#hud-slowmo');
     this.hintEl = document.querySelector<HTMLElement>('#hud-hint');
@@ -76,6 +81,9 @@ export class InputHud {
     speedMetersPerSec: number,
     timeScale: number,
     slowMoActive: boolean,
+    subStateLabel = '',
+    grappleReady = false,
+    tetherActive = false,
   ): void {
     // 1. Active mode block & dynamic control labels
     if (mode.id !== this.lastModeId) {
@@ -92,6 +100,17 @@ export class InputHud {
       if (s) s.label.textContent = mode.controls.secondary;
       const u = this.actionPills.get('utility');
       if (u) u.label.textContent = mode.controls.utility;
+    }
+
+    if (subStateLabel !== this.lastSubState && this.subStateEl) {
+      this.lastSubState = subStateLabel;
+      this.subStateEl.textContent = subStateLabel;
+      this.subStateEl.hidden = subStateLabel.length === 0;
+    }
+
+    if (this.reticleEl) {
+      this.reticleEl.classList.toggle('is-ready', grappleReady && !tetherActive);
+      this.reticleEl.classList.toggle('is-tethered', tetherActive);
     }
 
     // 2. Speedometer

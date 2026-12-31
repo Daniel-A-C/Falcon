@@ -1,0 +1,313 @@
+/**
+ * Zero-dependency procedural lo-fi retro Web Audio synthesizer.
+ * Unlocks automatically on the first pointer, keyboard, or gamepad interaction.
+ * Provides continuous speed wind, frictionless ski carve, slow-mo pitch drop,
+ * and crisp retro synth one-shots for jumps, landings, pushes, bursts, and mode switches.
+ */
+export class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+
+  // Continuous filtered-noise beds (wind + ski carve)
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private skiFilter: BiquadFilterNode | null = null;
+  private skiGain: GainNode | null = null;
+
+  private muted = false;
+  private unlocked = false;
+
+  constructor() {
+    window.addEventListener('pointerdown', this.unlock, { passive: true });
+    window.addEventListener('keydown', this.unlock, { passive: true });
+    window.addEventListener('keydown', this.onKeyMute);
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public toggleMute(): void {
+    this.muted = !this.muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(
+        this.muted ? 0 : 0.32,
+        this.ctx.currentTime,
+        0.03,
+      );
+    }
+  }
+
+  /** Safe to call repeatedly (e.g., on first gamepad press) to resume AudioContext. */
+  public readonly unlock = (): void => {
+    if (this.unlocked) {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+      return;
+    }
+
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    this.ctx = new AudioCtx();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = this.muted ? 0 : 0.32;
+    this.masterGain.connect(this.ctx.destination);
+
+    // Create 2-second looping noise buffer for wind & ski carve
+    const sampleRate = this.ctx.sampleRate;
+    const length = sampleRate * 2;
+    const noiseBuffer = this.ctx.createBuffer(1, length, sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      // Soft pink-ish tilt so wind sounds warm instead of harsh static
+      lastOut = (lastOut + 0.06 * white) / 1.06;
+      data[i] = lastOut * 2.4;
+    }
+
+    // Wind bed
+    const windSrc = this.ctx.createBufferSource();
+    windSrc.buffer = noiseBuffer;
+    windSrc.loop = true;
+    this.windFilter = this.ctx.createBiquadFilter();
+    this.windFilter.type = 'bandpass';
+    this.windFilter.frequency.value = 260;
+    this.windFilter.Q.value = 0.85;
+    this.windGain = this.ctx.createGain();
+    this.windGain.gain.value = 0;
+    windSrc.connect(this.windFilter);
+    this.windFilter.connect(this.windGain);
+    this.windGain.connect(this.masterGain);
+    windSrc.start();
+
+    // Frictionless ski / blade carve bed
+    const skiSrc = this.ctx.createBufferSource();
+    skiSrc.buffer = noiseBuffer;
+    skiSrc.loop = true;
+    this.skiFilter = this.ctx.createBiquadFilter();
+    this.skiFilter.type = 'bandpass';
+    this.skiFilter.frequency.value = 1100;
+    this.skiFilter.Q.value = 3.2;
+    this.skiGain = this.ctx.createGain();
+    this.skiGain.gain.value = 0;
+    skiSrc.connect(this.skiFilter);
+    this.skiFilter.connect(this.skiGain);
+    this.skiGain.connect(this.masterGain);
+    skiSrc.start();
+
+    this.unlocked = true;
+  };
+
+  /** Update continuous wind & ski carve loops every tick. */
+  public updateContinuous(
+    speed: number,
+    isSkiing: boolean,
+    timeScale: number,
+  ): void {
+    if (!this.ctx || !this.windGain || !this.windFilter || !this.skiGain || !this.skiFilter) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const speedRatio = Math.min(1, Math.max(0, (speed - 5) / 38));
+    const slowMult = 0.35 + 0.65 * timeScale;
+
+    // Wind rises smoothly with velocity and deepens in slow-mo
+    const targetWindGain = speedRatio * speedRatio * 0.24 * slowMult;
+    const targetWindFreq = (220 + speedRatio * 1150) * slowMult;
+    this.windGain.gain.setTargetAtTime(targetWindGain, now, 0.06);
+    this.windFilter.frequency.setTargetAtTime(targetWindFreq, now, 0.06);
+
+    // Ski carve shimmer when sliding frictionless on ground
+    const skiActive = isSkiing && speed > 4;
+    const targetSkiGain = skiActive ? Math.min(0.22, 0.04 + speedRatio * 0.18) * slowMult : 0;
+    const targetSkiFreq = (850 + speedRatio * 1400) * slowMult;
+    this.skiGain.gain.setTargetAtTime(targetSkiGain, now, 0.04);
+    this.skiFilter.frequency.setTargetAtTime(targetSkiFreq, now, 0.04);
+  }
+
+  public playJump(uphillBonus = false): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const base = uphillBonus ? 280 : 220;
+    const peak = uphillBonus ? 660 : 520;
+    this.tone(ctx, 'triangle', base, peak, 0.13, 0.22, now);
+    this.tone(ctx, 'square', base * 0.5, peak * 0.5, 0.09, 0.06, now);
+  }
+
+  public playLand(impactSpeed: number, perfectDownslope = false): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = Math.min(0.28, 0.07 + impactSpeed * 0.01);
+    // Retro low thud
+    this.tone(ctx, 'triangle', 120, 42, 0.09, vol, now);
+
+    if (perfectDownslope) {
+      // Sparkling 2-note retro chime for Haste-style Perfect Downslope Landing!
+      this.tone(ctx, 'triangle', 523.25, 523.25, 0.09, 0.18, now);
+      this.tone(ctx, 'triangle', 783.99, 880, 0.16, 0.2, now + 0.06);
+    }
+  }
+
+  public playSkatePush(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'triangle', 190, 310, 0.08, 0.13, now);
+    this.noiseBurst(ctx, 1600, 0.065, 0.12, now);
+  }
+
+  public playSlideBurst(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'sawtooth', 160, 420, 0.16, 0.14, now);
+    this.tone(ctx, 'triangle', 95, 55, 0.18, 0.22, now);
+    this.noiseBurst(ctx, 2200, 0.14, 0.16, now);
+  }
+
+  public playModeSwitch(slotIndex = 0): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Pentatonic retro chime pitched cleanly per mode
+    const scale = [330, 370, 415, 494, 554, 659, 440, 494, 554, 659, 740, 880];
+    const freq = scale[slotIndex % scale.length];
+    this.tone(ctx, 'triangle', freq * 0.75, freq, 0.11, 0.2, now);
+    this.tone(ctx, 'square', freq * 1.5, freq * 1.5, 0.08, 0.05, now + 0.03);
+  }
+
+  public playSelectorToggle(open: boolean): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (open) {
+      this.tone(ctx, 'sine', 340, 210, 0.11, 0.14, now);
+    } else {
+      this.tone(ctx, 'sine', 240, 380, 0.08, 0.1, now);
+    }
+  }
+
+  public playBankTick(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    this.tone(ctx, 'square', 520, 620, 0.035, 0.06, ctx.currentTime);
+  }
+
+  public playSlowMo(entering: boolean): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (entering) {
+      this.tone(ctx, 'sine', 280, 85, 0.22, 0.22, now);
+    } else {
+      this.tone(ctx, 'sine', 95, 300, 0.16, 0.16, now);
+    }
+  }
+
+  public playGrappleFire(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 'sawtooth', 620, 240, 0.11, 0.14, now);
+    this.tone(ctx, 'triangle', 920, 1320, 0.07, 0.12, now + 0.03);
+  }
+
+  public playGrappleRelease(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    this.tone(ctx, 'triangle', 380, 180, 0.07, 0.1, ctx.currentTime);
+  }
+
+  public dispose(): void {
+    window.removeEventListener('pointerdown', this.unlock);
+    window.removeEventListener('keydown', this.unlock);
+    window.removeEventListener('keydown', this.onKeyMute);
+    void this.ctx?.close();
+  }
+
+  private readyCtx(): AudioContext | null {
+    if (!this.ctx || !this.masterGain || this.muted) return null;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  private tone(
+    ctx: AudioContext,
+    type: OscillatorType,
+    startFreq: number,
+    endFreq: number,
+    duration: number,
+    peakGain: number,
+    startTime: number,
+  ): void {
+    if (!this.masterGain) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, startFreq), startTime);
+    if (endFreq !== startFreq) {
+      osc.frequency.exponentialRampToValueAtTime(
+        Math.max(20, endFreq),
+        startTime + duration,
+      );
+    }
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.01);
+  }
+
+  private noiseBurst(
+    ctx: AudioContext,
+    centerFreq: number,
+    duration: number,
+    peakGain: number,
+    startTime: number,
+  ): void {
+    if (!this.masterGain) return;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = Math.random() * 2 - 1;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = centerFreq;
+    filter.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(peakGain, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(startTime);
+    src.stop(startTime + duration + 0.01);
+  }
+
+  private readonly onKeyMute = (event: KeyboardEvent): void => {
+    if (event.code === 'KeyM' && !event.repeat) {
+      this.toggleMute();
+    }
+  };
+}

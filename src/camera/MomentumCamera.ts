@@ -222,6 +222,23 @@ export class MomentumCamera {
       this.camera.updateProjectionMatrix();
     }
   }
+
+  /**
+   * Phase-locks the camera to the interpolated render position inside `onRender(alpha)`
+   * so 120Hz/144Hz displays have zero back-and-forth jitter against the 60Hz sim.
+   */
+  public syncRenderPosition(renderPos: THREE.Vector3): void {
+    if (!this.initialized) return;
+    this.focusPos.set(renderPos.x, renderPos.y + this.pivotHeight, renderPos.z);
+    this.desiredCamPos
+      .copy(this.focusPos)
+      .addScaledVector(this.camOffsetDir, this.currentDistance);
+    if (this.desiredCamPos.y < 0.35) {
+      this.desiredCamPos.y = 0.35;
+    }
+    this.camera.position.copy(this.desiredCamPos);
+    this.camera.lookAt(this.focusPos);
+  }
 }
 
 function expDecay(lambda: number, dt: number): number {

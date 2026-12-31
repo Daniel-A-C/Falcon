@@ -74,6 +74,33 @@ body.is-slowmo #slowmo-vignette {
   opacity: 1;
 }
 
+/* Minimal center grapple reticle */
+#reticle {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  margin-top: -4px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+  transition: transform 80ms ease, border-color 80ms ease, background-color 80ms ease;
+}
+
+#reticle.is-ready {
+  border-color: #ef4444;
+  background-color: rgba(239, 68, 68, 0.45);
+  transform: scale(1.45);
+}
+
+#reticle.is-tethered {
+  border-color: #fca5a5;
+  background-color: #ef4444;
+  transform: scale(1.75);
+}
+
 /* Top HUD — sharp, bold, high-contrast */
 #hud {
   position: fixed;
@@ -110,6 +137,21 @@ body.is-slowmo #slowmo-vignette {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #ffffff;
+}
+
+.hud-substate {
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--mode-color) 28%, #0a0f1d);
+  border: 1px solid var(--mode-color);
+  color: var(--mode-accent);
+  border-radius: 2px;
+}
+
+.hud-substate[hidden] {
+  display: none;
 }
 
 .hud-speed {

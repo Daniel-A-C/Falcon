@@ -160,6 +160,103 @@ export class CollisionWorld {
     this.addTriangle(fr, br, tr, flags);
   }
 
+  /**
+   * Adds a smooth, watertight curved hill/valley/jump surface extruded along `width`
+   * from an ordered list of 2D profile points `[z, y]` centered at `centerX`.
+   * Points should be ordered from low Z to high Z (or high Z to low Z — normals always point +Y).
+   */
+  public addCurvedHill(
+    centerX: number,
+    width: number,
+    profileZY: ReadonlyArray<readonly [number, number]>,
+    flags: ColliderFlagMask = ColliderFlags.SOLID | ColliderFlags.SKATABLE,
+  ): void {
+    if (profileZY.length < 2) return;
+    const hw = width * 0.5;
+    const xL = centerX - hw;
+    const xR = centerX + hw;
+
+    for (let i = 0; i < profileZY.length - 1; i++) {
+      const [z0, y0] = profileZY[i];
+      const [z1, y1] = profileZY[i + 1];
+
+      // Ensure winding always produces an upward (+Y) normal regardless of profile order
+      const goingNegZ = z1 < z0;
+      const p0L = new THREE.Vector3(xL, y0, z0);
+      const p0R = new THREE.Vector3(xR, y0, z0);
+      const p1L = new THREE.Vector3(xL, y1, z1);
+      const p1R = new THREE.Vector3(xR, y1, z1);
+
+      if (goingNegZ) {
+        this.addTriangle(p0L, p0R, p1R, flags);
+        this.addTriangle(p0L, p1R, p1L, flags);
+      } else {
+        this.addTriangle(p0R, p0L, p1L, flags);
+        this.addTriangle(p0R, p1L, p1R, flags);
+      }
+
+      // Side skirts down to y=0 so players can't clip underneath the hill from the sides
+      const b0L = new THREE.Vector3(xL, 0, z0);
+      const b1L = new THREE.Vector3(xL, 0, z1);
+      const b0R = new THREE.Vector3(xR, 0, z0);
+      const b1R = new THREE.Vector3(xR, 0, z1);
+      if (y0 > 0.01 || y1 > 0.01) {
+        if (goingNegZ) {
+          this.addTriangle(b1L, b0L, p0L, flags);
+          this.addTriangle(b1L, p0L, p1L, flags);
+          this.addTriangle(b0R, b1R, p1R, flags);
+          this.addTriangle(b0R, p1R, p0R, flags);
+        } else {
+          this.addTriangle(b0L, b1L, p1L, flags);
+          this.addTriangle(b0L, p1L, p0L, flags);
+          this.addTriangle(b1R, b0R, p0R, flags);
+          this.addTriangle(b1R, p0R, p1R, flags);
+        }
+      }
+    }
+  }
+
+  /**
+   * Adds a smooth 2D rolling hill heightfield (Tribes-style hills & valleys)
+   * with exact upward-facing triangles covering [originX..originX+sizeX] x [originZ..originZ+sizeZ].
+   */
+  public addHeightfield(
+    originX: number,
+    originZ: number,
+    sizeX: number,
+    sizeZ: number,
+    segX: number,
+    segZ: number,
+    heightFn: (worldX: number, worldZ: number) => number,
+    flags: ColliderFlagMask = ColliderFlags.SOLID | ColliderFlags.SKATABLE,
+  ): void {
+    const dx = sizeX / segX;
+    const dz = sizeZ / segZ;
+
+    const grid: THREE.Vector3[][] = [];
+    for (let iz = 0; iz <= segZ; iz++) {
+      const row: THREE.Vector3[] = [];
+      const wz = originZ + iz * dz;
+      for (let ix = 0; ix <= segX; ix++) {
+        const wx = originX + ix * dx;
+        row.push(new THREE.Vector3(wx, heightFn(wx, wz), wz));
+      }
+      grid.push(row);
+    }
+
+    for (let iz = 0; iz < segZ; iz++) {
+      for (let ix = 0; ix < segX; ix++) {
+        const p00 = grid[iz][ix];
+        const p10 = grid[iz][ix + 1];
+        const p01 = grid[iz + 1][ix];
+        const p11 = grid[iz + 1][ix + 1];
+        // Winding yields +Y upward normals
+        this.addTriangle(p00, p01, p11, flags);
+        this.addTriangle(p00, p11, p10, flags);
+      }
+    }
+  }
+
   public getAllColliders(): readonly Collider[] {
     return this.colliders;
   }

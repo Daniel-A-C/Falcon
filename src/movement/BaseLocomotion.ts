@@ -83,6 +83,7 @@ export function stepBaseLocomotion(
     if (state.gravityDir.y < -0.9 && state.velocity.y < jumpSpeed) {
       state.velocity.y = jumpSpeed;
     }
+    ctx.audio?.playJump(false);
     state.grounded = false;
     state.coyoteTimer = 0;
     state.jumpBufferTimer = 0;

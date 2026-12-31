@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
+import { SoundEngine } from './audio/SoundEngine';
 import { MomentumCamera } from './camera/MomentumCamera';
 import { Engine } from './core/Engine';
 import { SceneShell } from './core/SceneShell';
@@ -20,16 +21,19 @@ const shell = new SceneShell(canvas);
 const inputManager = new InputManager(canvas);
 const inputHud = new InputHud();
 const modeSelectorHud = new ModeSelectorHud();
+const soundEngine = new SoundEngine();
 const momentumCam = new MomentumCamera(shell.camera);
 
 const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'web-swing', {
+const controller = new MovementController(playerState, modes, 'skate-ski', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);
+    const idx = modes.findIndex((m) => m.id === next.id);
+    soundEngine.playModeSwitch(idx >= 0 ? idx : 0);
   },
 });
 
@@ -44,13 +48,24 @@ const engine = new Engine(
     onFixedUpdate(simDt, realDt) {
       const input = inputManager.poll();
 
+      // Unlock Web Audio on first gamepad interaction too (not just mouse/keyboard)
+      if (input.activeDevice === 'gamepad' && (input.faceJustPressed !== -1 || input.actions.jump.justPressed || input.actions.primary.justPressed)) {
+        soundEngine.unlock();
+      }
+
       if (input.actions.reset.justPressed) {
         playerState.reset(SPAWN_POS);
+        shell.clearTrail();
         momentumCam.snapBehind(playerState.position, playerState.facingYaw);
       }
 
-      controller.fixedUpdate(simDt, realDt, input, momentumCam, shell.world);
+      controller.fixedUpdate(simDt, realDt, input, momentumCam, shell.world, soundEngine);
       engine.setTargetTimeScale(controller.getDesiredTimeScale());
+      soundEngine.updateContinuous(
+        playerState.speed,
+        playerState.isSkiing,
+        engine.getTimeScale(),
+      );
 
       // Pause camera orbit while Mode Selector is open so Right Stick aims the bank cleanly
       if (!controller.isSelectorOpen()) {
@@ -74,13 +89,28 @@ const engine = new Engine(
         playerState.speed,
         engine.getTimeScale(),
         controller.isSlowMoActive(),
+        playerState.subStateLabel,
+        playerState.grappleTargetInRange,
+        playerState.tetherActive,
       );
     },
 
     onRender(alpha) {
       renderPos.lerpVectors(playerState.prevPosition, playerState.position, alpha);
-      shell.playerMesh.position.copy(renderPos);
-      shell.playerMesh.rotation.y = playerState.facingYaw;
+      momentumCam.syncRenderPosition(renderPos);
+      const emitTrail = playerState.isSkiing && playerState.speed > 6;
+      shell.updatePlayerPose(
+        renderPos,
+        playerState.facingYaw,
+        playerState.visualLean,
+        playerState.visualCrouch,
+        playerState.pushKickPulse,
+        emitTrail,
+        playerState.tetherActive,
+        playerState.tetherAnchor,
+        playerState.tetherColor,
+        controller.getActiveMode().color,
+      );
       shell.render();
     },
 

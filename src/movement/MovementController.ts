@@ -1,3 +1,4 @@
+import type { SoundEngine } from '../audio/SoundEngine';
 import type { MomentumCamera } from '../camera/MomentumCamera';
 import type { InputSnapshot } from '../input/InputState';
 import type { CollisionWorld } from '../physics/CollisionWorld';
@@ -120,6 +121,7 @@ export class MovementController {
     input: Readonly<InputSnapshot>,
     camera: MomentumCamera,
     world: CollisionWorld,
+    audio?: SoundEngine,
   ): void {
     const ctx: ModeContext = {
       state: this.state,
@@ -127,6 +129,7 @@ export class MovementController {
       camera,
       world,
       realDt,
+      audio,
     };
 
     // 1. Direct keyboard quick-slot switch (1-0, -, =)
@@ -145,12 +148,14 @@ export class MovementController {
       this.pickedWhileOpen = false;
       this.activeBank = 0;
       this.mouseBankAccum = 0;
+      audio?.playSelectorToggle(true);
     }
 
     if (wheelAction.pressed) {
       this.selectorOpen = true;
+      const prevBank = this.activeBank;
 
-      // Right stick (gamepad) or mouse horizontal nudge / A-D (KB+M) selects bank
+      // Right stick (gamepad) or mouse horizontal nudge (KB+M) selects bank
       if (!input.lookIsDelta) {
         if (input.lookX < -0.4) this.activeBank = -1;
         else if (input.lookX > 0.4) this.activeBank = 1;
@@ -163,6 +168,10 @@ export class MovementController {
         if (this.mouseBankAccum < -0.25) this.activeBank = -1;
         else if (this.mouseBankAccum > 0.25) this.activeBank = 1;
         else this.activeBank = 0;
+      }
+
+      if (this.activeBank !== prevBank) {
+        audio?.playBankTick();
       }
 
       // Face button immediately selects that slot in the active bank
@@ -178,13 +187,19 @@ export class MovementController {
     if (wheelAction.justReleased) {
       if (!this.pickedWhileOpen) {
         this.switchMode(this.previousMode.id, ctx);
+      } else {
+        audio?.playSelectorToggle(false);
       }
       this.selectorOpen = false;
       this.pickedWhileOpen = false;
     }
 
     // 3. Focus Slow-Mo (disabled while selector is open)
-    this.slowMoActive = !this.selectorOpen && input.actions.slowMo.pressed;
+    const nextSlowMo = !this.selectorOpen && input.actions.slowMo.pressed;
+    if (nextSlowMo !== this.slowMoActive) {
+      audio?.playSlowMo(nextSlowMo);
+    }
+    this.slowMoActive = nextSlowMo;
 
     // 4. Tick active mode — while selector is open, do NOT apply inputs/physics to the player
     // so the player character is completely unaffected during mode selection.

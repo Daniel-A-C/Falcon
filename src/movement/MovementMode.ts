@@ -1,3 +1,4 @@
+import type { SoundEngine } from '../audio/SoundEngine';
 import type { MomentumCamera } from '../camera/MomentumCamera';
 import type { InputSnapshot } from '../input/InputState';
 import type { CollisionWorld } from '../physics/CollisionWorld';
@@ -38,6 +39,7 @@ export interface ModeContext {
   readonly camera: MomentumCamera;
   readonly world: CollisionWorld;
   readonly realDt: number;
+  readonly audio?: SoundEngine;
 }
 
 export interface MovementMode {

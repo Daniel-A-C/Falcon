@@ -348,7 +348,7 @@ export class InputManager {
       return b.pressed ? Math.max(b.value, 1) : b.value;
     };
 
-    const [topIdx, rightIdx, bottomIdx, leftIdx] = faceIndices;
+    const [topIdx, , bottomIdx, leftIdx] = faceIndices;
 
     switch (action) {
       case 'jump':
@@ -356,7 +356,7 @@ export class InputManager {
       case 'primary':
         return btn(7);
       case 'secondary':
-        return Math.max(btn(6), btn(rightIdx));
+        return btn(6);
       case 'utility':
         return btn(5);
       case 'modeWheel':

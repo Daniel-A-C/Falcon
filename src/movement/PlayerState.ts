@@ -30,6 +30,20 @@ export class PlayerState {
   public coyoteTimer = 0;
   public jumpBufferTimer = 0;
 
+  // Lightweight procedural visual pose hooks (driven by active mode, read by SceneShell)
+  public visualLean = 0;
+  public visualCrouch = 0;
+  public pushKickPulse = 0;
+  public isSkiing = false;
+  /** Optional HUD sub-state label (e.g., "SKI · FRICTIONLESS" vs "SKATE · CARVE"). */
+  public subStateLabel = '';
+
+  // Cross-mode / active tether visual state (rendered by SceneShell)
+  public tetherActive = false;
+  public readonly tetherAnchor = new THREE.Vector3();
+  public tetherColor = '#ef4444';
+  public grappleTargetInRange = false;
+
   constructor(spawn: THREE.Vector3) {
     this.reset(spawn);
   }
@@ -57,5 +71,13 @@ export class PlayerState {
     this.ceilingHit = false;
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
+    this.visualLean = 0;
+    this.visualCrouch = 0;
+    this.pushKickPulse = 0;
+    this.isSkiing = false;
+    this.subStateLabel = '';
+    this.tetherActive = false;
+    this.tetherAnchor.set(0, 0, 0);
+    this.grappleTargetInRange = false;
   }
 }

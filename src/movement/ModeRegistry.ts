@@ -1,4 +1,5 @@
 import { stepBaseLocomotion } from './BaseLocomotion';
+import { SkateSkiMode } from './modes/SkateSkiMode';
 import type {
   FaceSlot,
   ModeBank,
@@ -50,16 +51,7 @@ export function createDefaultModes(): MovementMode[] {
       accentColor: '#fca5a5',
       controls: { primary: 'Swing', secondary: 'Dive', utility: 'Zip' },
     }),
-    createPlaceholderMode({
-      id: 'skate-ski',
-      name: 'Skate / Ski',
-      shortName: 'Skate',
-      bank: 0,
-      faceSlot: 1,
-      color: '#06b6d4',
-      accentColor: '#67e8f9',
-      controls: { primary: 'Push', secondary: 'Ski', utility: 'Slide' },
-    }),
+    new SkateSkiMode(),
     createPlaceholderMode({
       id: 'wingsuit',
       name: 'Wingsuit',
