@@ -4,6 +4,7 @@ import {
   createCapsuleResult,
   createRaycastHit,
 } from '../../physics/Collider';
+import { ABYSS_FLOOR_Y, SKY_CEILING_Y } from '../GravityFrame';
 import type { ModeContext, MovementMode } from '../MovementMode';
 
 // Zero-GC scratch vectors
@@ -24,8 +25,6 @@ const _pushNormal = new THREE.Vector3();
 const _probeDir = new THREE.Vector3();
 const _capsuleRes = createCapsuleResult();
 const _groundProbeHit = createRaycastHit();
-
-const SKY_CEILING_Y = 260.0;
 
 const PUSH_OFF_DIRS: ReadonlyArray<readonly [number, number, number]> = [
   [0, -1, 0],
@@ -326,7 +325,7 @@ export class GravityShiftMode implements MovementMode {
     );
     state.position.copy(_capsuleRes.position);
 
-    const minFloorY = state.halfHeight + state.radius;
+    const minFloorY = ABYSS_FLOOR_Y + state.halfHeight + state.radius;
     if (state.position.y < minFloorY) {
       state.position.y = minFloorY;
       _capsuleRes.grounded = true;
@@ -417,11 +416,7 @@ export class GravityShiftMode implements MovementMode {
   /** Finds any nearby solid surface within 1.15m in 6 directions for crisp Surface Push-Off! */
   private findNearbyPushSurface(ctx: ModeContext, outNormal: THREE.Vector3): boolean {
     const { state, world } = ctx;
-    if (state.position.y <= state.halfHeight + state.radius + 0.35) {
-      outNormal.set(0, 1, 0);
-      return true;
-    }
-    let bestDist = 1.2;
+    let bestDist = state.halfHeight + state.radius + 0.45;
     let found = false;
     for (let i = 0; i < PUSH_OFF_DIRS.length; i++) {
       const [dx, dy, dz] = PUSH_OFF_DIRS[i];

@@ -71,6 +71,7 @@ export interface GelPatch {
   readonly position: THREE.Vector3;
   readonly normal: THREE.Vector3;
   readonly radius: number;
+  readonly permanent?: boolean;
 }
 
 export interface BurrowVolume {
@@ -525,10 +526,20 @@ export class CollisionWorld {
     position: THREE.Vector3,
     normal: THREE.Vector3,
     radius = 4.2,
+    permanent = false,
   ): GelPatch {
-    // Cap at 32 live patches (FIFO recycle) so painting stays zero-lag
-    if (this.gelPatches.length >= 32) {
-      this.gelPatches.shift();
+    if (!permanent) {
+      let tempCount = 0;
+      let firstTempIdx = -1;
+      for (let i = 0; i < this.gelPatches.length; i++) {
+        if (!this.gelPatches[i].permanent) {
+          tempCount++;
+          if (firstTempIdx === -1) firstTempIdx = i;
+        }
+      }
+      if (tempCount >= 32 && firstTempIdx !== -1) {
+        this.gelPatches.splice(firstTempIdx, 1);
+      }
     }
     const patch: GelPatch = {
       id: this.nextId++,
@@ -536,6 +547,7 @@ export class CollisionWorld {
       position: position.clone(),
       normal: normal.clone().normalize(),
       radius,
+      permanent,
     };
     this.gelPatches.push(patch);
     this.gelVersion++;
@@ -543,7 +555,11 @@ export class CollisionWorld {
   }
 
   public clearGelPatches(): void {
-    this.gelPatches.length = 0;
+    for (let i = this.gelPatches.length - 1; i >= 0; i--) {
+      if (!this.gelPatches[i].permanent) {
+        this.gelPatches.splice(i, 1);
+      }
+    }
     this.gelVersion++;
   }
 

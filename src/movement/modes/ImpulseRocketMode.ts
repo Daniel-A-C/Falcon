@@ -5,6 +5,7 @@ import {
   createRaycastHit,
 } from '../../physics/Collider';
 import {
+  ABYSS_FLOOR_Y,
   applyWorldBoundsAndContacts,
   clampMinVelUp,
   getGravityUp,
@@ -487,8 +488,8 @@ export class ImpulseRocketMode implements MovementMode {
       }
 
       orb.position.add(_projStep);
-      if (orb.position.y <= 0.05 && state.gravityDir.y < -0.5) {
-        orb.position.y = 0.05;
+      if (orb.position.y <= ABYSS_FLOOR_Y + 0.05 && state.gravityDir.y < -0.5) {
+        orb.position.y = ABYSS_FLOOR_Y + 0.05;
         orb.normal.set(0, 1, 0);
         orb.velocity.set(0, 0, 0);
         orb.stuck = true;

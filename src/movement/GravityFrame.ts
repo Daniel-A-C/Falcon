@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { CapsuleResult } from '../physics/Collider';
 import type { PlayerState } from './PlayerState';
 
-export const SKY_CEILING_Y = 260.0;
+export const SKY_CEILING_Y = 850.0;
+export const ABYSS_FLOOR_Y = -120.0;
 
 /** Writes the unit "up" vector opposite `state.gravityDir` into `out`. */
 export function getGravityUp(
@@ -66,7 +67,7 @@ export function applyWorldBoundsAndContacts(
   gravUp: Readonly<THREE.Vector3>,
   effectiveHalfHeight = state.halfHeight,
 ): void {
-  const minFloorY = effectiveHalfHeight + state.radius;
+  const minFloorY = ABYSS_FLOOR_Y + effectiveHalfHeight + state.radius;
   if (state.position.y < minFloorY) {
     state.position.y = minFloorY;
     if (state.gravityDir.y < -0.5) {

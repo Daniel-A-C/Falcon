@@ -9,7 +9,9 @@ import { createDefaultModes } from './movement/ModeRegistry';
 import { MovementController } from './movement/MovementController';
 import { PlayerState } from './movement/PlayerState';
 import { InputHud } from './ui/InputHud';
+import { DialogueBannerHud } from './ui/DialogueBannerHud';
 import { ModeSelectorHud } from './ui/ModeSelectorHud';
+import { INITIATION_SPAWN } from './world/ConservatoryWorld';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#falcon-canvas');
 if (!canvas) {
@@ -20,11 +22,12 @@ const statsEl = document.querySelector<HTMLElement>('#hud-stats');
 const shell = new SceneShell(canvas);
 const inputManager = new InputManager(canvas);
 const inputHud = new InputHud();
+const dialogueHud = new DialogueBannerHud();
 const modeSelectorHud = new ModeSelectorHud();
 const soundEngine = new SoundEngine();
 const momentumCam = new MomentumCamera(shell.camera);
 
-const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
+const SPAWN_POS = INITIATION_SPAWN.clone();
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
@@ -60,6 +63,21 @@ const engine = new Engine(
       }
 
       shell.updateDynamicWorld(simDt, playerState.gravityDir, playerState.gravityScale);
+      const conservatoryFrame = shell.conservatory.update(
+        simDt,
+        playerState,
+        momentumCam,
+        (pos, colorHex, scale) => shell.spawnBurst(pos, colorHex, scale),
+        soundEngine,
+      );
+      dialogueHud.update(
+        conservatoryFrame.dialogue,
+        conservatoryFrame.sealsCollected,
+        conservatoryFrame.sealsTotal,
+        conservatoryFrame.motesCollected,
+        conservatoryFrame.landmarkLabel,
+        conservatoryFrame.sealToast,
+      );
       controller.fixedUpdate(simDt, realDt, input, momentumCam, shell.world, soundEngine);
       if (playerState.burstPending) {
         shell.spawnBurst(playerState.burstPos, playerState.burstColor, playerState.burstScale);

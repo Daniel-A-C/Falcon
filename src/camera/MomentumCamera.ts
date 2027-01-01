@@ -291,8 +291,8 @@ export class MomentumCamera {
       .addScaledVector(this.camOffsetDir, this.currentDistance);
 
     // Never dip below ground plane y=0.35 when gravity is roughly standard
-    if (this.worldUp.y > 0.5 && this.desiredCamPos.y < 0.35) {
-      this.desiredCamPos.y = 0.35;
+    if (this.worldUp.y > 0.5 && this.desiredCamPos.y < -119.5) {
+      this.desiredCamPos.y = -119.5;
     }
 
     this.camera.position.copy(this.desiredCamPos);
@@ -333,8 +333,8 @@ export class MomentumCamera {
     this.desiredCamPos
       .copy(this.focusPos)
       .addScaledVector(this.camOffsetDir, this.currentDistance);
-    if (this.worldUp.y > 0.5 && this.desiredCamPos.y < 0.35) {
-      this.desiredCamPos.y = 0.35;
+    if (this.worldUp.y > 0.5 && this.desiredCamPos.y < -119.5) {
+      this.desiredCamPos.y = -119.5;
     }
     this.camera.position.copy(this.desiredCamPos);
     this.camera.up.copy(this.upAxis);

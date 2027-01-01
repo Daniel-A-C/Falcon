@@ -5,6 +5,7 @@ import {
   createRaycastHit,
 } from '../../physics/Collider';
 import {
+  ABYSS_FLOOR_Y,
   applyWorldBoundsAndContacts,
   clampMinVelUp,
   getGravityUp,
@@ -426,7 +427,7 @@ export class BlinkMode implements MovementMode {
       ColliderFlags.SOLID,
     );
 
-    const minY = state.halfHeight + state.radius + 0.05;
+    const minY = ABYSS_FLOOR_Y + state.halfHeight + state.radius + 0.05;
 
     if (hit) {
       // Case A: Hit a vertical wall face -> generous 4.5m upward rooftop ledge-snap!
@@ -497,7 +498,7 @@ export class BlinkMode implements MovementMode {
       _ledgeTopHit,
       ColliderFlags.SOLID,
     );
-    if (!topHit || _ledgeTopHit.normal.y < 0.75 || _ledgeTopHit.point.y < 0.5) {
+    if (!topHit || _ledgeTopHit.normal.y < 0.75 || _ledgeTopHit.point.y < ABYSS_FLOOR_Y + 0.5) {
       return false;
     }
     // Verify clear standing headroom on the ledge
@@ -522,7 +523,7 @@ export class BlinkMode implements MovementMode {
     state.position.copy(this.targetPos);
     world.resolveCapsule(state.position, state.radius, state.halfHeight, _capsuleRes);
     state.position.copy(_capsuleRes.position);
-    const minY = state.halfHeight + state.radius;
+    const minY = ABYSS_FLOOR_Y + state.halfHeight + state.radius;
     if (state.position.y < minY) state.position.y = minY;
     state.prevPosition.copy(state.position);
 
@@ -544,7 +545,7 @@ export class BlinkMode implements MovementMode {
     state.position.copy(this.targetPos);
     world.resolveCapsule(state.position, state.radius, state.halfHeight, _capsuleRes);
     state.position.copy(_capsuleRes.position);
-    const minY = state.halfHeight + state.radius;
+    const minY = ABYSS_FLOOR_Y + state.halfHeight + state.radius;
     if (state.position.y < minY) state.position.y = minY;
     state.prevPosition.copy(state.position);
     state.grounded = false;
