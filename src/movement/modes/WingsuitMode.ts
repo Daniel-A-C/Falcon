@@ -27,12 +27,18 @@ const _toAnchor = new THREE.Vector3();
 const _anchorTang = new THREE.Vector3();
 const _rayOrigin = new THREE.Vector3();
 const _coneDir = new THREE.Vector3();
+const _wallOut = new THREE.Vector3();
+const _ledgeProbeOrig = new THREE.Vector3();
+const _virtualApex = new THREE.Vector3();
+const _overDir = new THREE.Vector3();
 const _prevPos = new THREE.Vector3();
 const _proxDir = new THREE.Vector3();
 const _gravUp = new THREE.Vector3(0, 1, 0);
 const _capsuleRes = createCapsuleResult();
 const _rayHit = createRaycastHit();
 const _coneHit = createRaycastHit();
+const _ledgeHit = createRaycastHit();
+const _headroomHit = createRaycastHit();
 const _proxHit = createRaycastHit();
 
 const GRAPPLE_RANGE = 205.0;
@@ -92,9 +98,16 @@ export class WingsuitMode implements MovementMode {
   private thermalAudioTimer = 0;
   private proxWhooshCooldown = 0;
 
-  // Physical Just Cause 3 long-range grapple vector-reel (R1 / Q)
+  // Physical Just Cause 3 surface reel + Batman Arkham Rooftop Ledge Grapnel Boost (R1 / Q)
   private grappleActive = false;
+  private grappleIsLedge = false;
+  private ledgeOverdrive = false;
   private readonly grappleAnchor = new THREE.Vector3();
+  private readonly grappleLedgeNormal = new THREE.Vector3(0, 0, 1);
+
+  // Per-frame aim probe classification
+  private aimIsLedge = false;
+  private readonly aimLedgeNormal = new THREE.Vector3(0, 0, 1);
 
   public onEnter(ctx: ModeContext): void {
     const { state } = ctx;
@@ -104,6 +117,9 @@ export class WingsuitMode implements MovementMode {
     this.thermalAudioTimer = 0;
     this.proxWhooshCooldown = 0;
     this.grappleActive = false;
+    this.grappleIsLedge = false;
+    this.ledgeOverdrive = false;
+    this.aimIsLedge = false;
     this.parachuting = false;
     this.pitchVel = 0;
     this.bankAngle = 0;
@@ -123,6 +139,8 @@ export class WingsuitMode implements MovementMode {
     this.gliding = false;
     this.parachuting = false;
     this.grappleActive = false;
+    this.grappleIsLedge = false;
+    this.ledgeOverdrive = false;
     this.diveCharge = 0;
     this.chuteSwoopTimer = 0;
     ctx.state.wingsOpen = false;
@@ -155,21 +173,18 @@ export class WingsuitMode implements MovementMode {
     const aimHit = this.findGrappleTarget(ctx);
     state.grappleTargetInRange = aimHit;
 
-    // 2. Grounded baseline (run + jump off cliffs; OR fire R1 Grapple from flat ground to take off JC3-style!)
+    // 2. Grounded baseline (run + jump off cliffs; OR fire R1 Grapple from street to Arkham-Launch over a roof or JC3 take-off!)
+    let startedGrappleThisTick = false;
     if (state.grounded && !this.gliding && !this.parachuting) {
       if (input.actions.utility.justPressed && aimHit) {
-        // JC3 Flat-Ground Grapple Take-Off! Pop airborne & snap wings open straight into reel!
-        this.grappleActive = true;
-        this.grappleAnchor.copy(_rayHit.point);
-        state.tetherActive = true;
-        state.tetherAnchor.copy(this.grappleAnchor);
-        state.tetherColor = '#ef4444';
-        clampMinVelUp(state, _gravUp, 11.5);
+        this.startGrapple(ctx);
+        startedGrappleThisTick = true;
+        clampMinVelUp(state, _gravUp, this.grappleIsLedge ? 18.0 : 11.5);
         state.grounded = false;
         this.enterGlideFromVelocity(ctx);
-        ctx.audio?.playGrappleFire();
       } else {
         this.grappleActive = false;
+        this.grappleIsLedge = false;
         state.tetherActive = false;
         stepBaseLocomotion(dt, ctx, { walkSpeed: 18.5, jumpSpeed: 15.5 });
         this.syncVisualFlags(state, false);
@@ -203,21 +218,41 @@ export class WingsuitMode implements MovementMode {
       }
     }
 
-    // 4. Physical 205m Just Cause 3 Grapple Vector-Reel (Hold R1 / Q)
-    if (input.actions.utility.justPressed && !this.grappleActive && aimHit) {
-      this.grappleActive = true;
-      this.grappleAnchor.copy(_rayHit.point);
-      state.tetherActive = true;
-      state.tetherAnchor.copy(this.grappleAnchor);
-      state.tetherColor = '#ef4444';
-      // If in freefall when grappling, automatically pop wingsuit for seamless JC3 flow!
-      if (!this.gliding && !this.parachuting) {
-        this.enterGlideFromVelocity(ctx);
+    // 4. Physical 205m Grapple: Arkham Tap-Latch Ledge Grapnel Boost + JC3 Hold-Reel Surface Skim!
+    if (!startedGrappleThisTick && input.actions.utility.justPressed) {
+      if (this.grappleActive && this.grappleIsLedge) {
+        // Second R1 tap during a Ledge climb releases early into a manual slingshot!
+        this.releaseGrappleSlingshot(ctx);
+      } else if (!this.grappleActive && aimHit) {
+        this.startGrapple(ctx);
+        if (!this.gliding && !this.parachuting) {
+          this.enterGlideFromVelocity(ctx);
+        }
       }
-      camera.addZoomKick(0.8);
-      ctx.audio?.playGrappleFire();
-    } else if (!input.actions.utility.pressed && this.grappleActive) {
+    } else if (
+      !this.grappleIsLedge &&
+      !input.actions.utility.pressed &&
+      this.grappleActive
+    ) {
+      // Standard JC3 ground/wall grapple releases when R1 is let go
       this.releaseGrappleSlingshot(ctx);
+    }
+
+    // Arkham Grapnel Boost Mk IV Overdrive: tapping R2 (`primary`) mid-ledge-climb supercharges the vault!
+    if (
+      this.grappleActive &&
+      this.grappleIsLedge &&
+      !this.ledgeOverdrive &&
+      input.actions.primary.justPressed
+    ) {
+      this.ledgeOverdrive = true;
+      this.dashCooldown = 0.35;
+      state.burstPending = true;
+      state.burstPos.copy(state.position);
+      state.burstColor = '#facc15';
+      state.burstScale = 1.35;
+      camera.addZoomKick(1.1);
+      ctx.audio?.playWhoosh(1.45);
     }
 
     // 5. Thermal Updraft Check
@@ -422,48 +457,53 @@ export class WingsuitMode implements MovementMode {
         ctx.audio?.playWhoosh(1.0);
       }
 
-      // Physical 205m Just Cause 3 Grapple Vector-Reel (Infinite Flat-Ground Flight & Corner Whip!)
+      // Physical 205m Grapple: Arkham Ledge Shoot-Over Vault vs JC3 Flat-Ground Vector-Reel!
       let skimCushionActive = false;
+      let vaultedOverLedge = false;
       if (this.grappleActive) {
-        _toAnchor.subVectors(this.grappleAnchor, state.position);
-        const dist = _toAnchor.length();
-        if (dist < 6.5) {
-          this.releaseGrappleSlingshot(ctx);
+        if (this.grappleIsLedge) {
+          vaultedOverLedge = this.stepArkhamLedgeGrapnel(dt, ctx, airBrakeHeld);
         } else {
-          _toAnchor.divideScalar(dist);
-          const anchorUp = _toAnchor.dot(_gravUp);
-          _anchorTang.copy(_toAnchor).addScaledVector(_gravUp, -anchorUp);
-          const tangLen = _anchorTang.length();
-          if (tangLen > 1e-4) {
-            _anchorTang.divideScalar(tangLen);
-            // Physically whip flightForward toward anchor tangent!
-            this.flightForward.lerp(_anchorTang, 1 - Math.exp(-5.8 * dt)).normalize();
-            this.flightForward
-              .addScaledVector(_gravUp, -this.flightForward.dot(_gravUp))
-              .normalize();
-          }
+          _toAnchor.subVectors(this.grappleAnchor, state.position);
+          const dist = _toAnchor.length();
+          if (dist < 6.5) {
+            this.releaseGrappleSlingshot(ctx);
+          } else {
+            _toAnchor.divideScalar(dist);
+            const anchorUp = _toAnchor.dot(_gravUp);
+            _anchorTang.copy(_toAnchor).addScaledVector(_gravUp, -anchorUp);
+            const tangLen = _anchorTang.length();
+            if (tangLen > 1e-4) {
+              _anchorTang.divideScalar(tangLen);
+              // Physically whip flightForward toward anchor tangent!
+              this.flightForward.lerp(_anchorTang, 1 - Math.exp(-5.8 * dt)).normalize();
+              this.flightForward
+                .addScaledVector(_gravUp, -this.flightForward.dot(_gravUp))
+                .normalize();
+            }
 
-          // Accelerate forcefully along tether without clamping incoming >100 m/s hyper-speeds!
-          if (this.airSpeed < SELF_POWERED_MAX_SPEED) {
-            this.airSpeed = Math.min(SELF_POWERED_MAX_SPEED, this.airSpeed + 84.0 * dt);
-          }
+            // Accelerate forcefully along tether without clamping incoming >100 m/s hyper-speeds!
+            if (this.airSpeed < SELF_POWERED_MAX_SPEED) {
+              this.airSpeed = Math.min(SELF_POWERED_MAX_SPEED, this.airSpeed + 84.0 * dt);
+            }
 
-          // Automatic flat-ground skim cushion: keeps you surfing 2.4m off the road forever!
-          const nearDeck = world.raycast(
-            state.position,
-            state.gravityDir,
-            4.6,
-            _proxHit,
-            ColliderFlags.SOLID,
-          );
-          let desiredPitch = Math.asin(THREE.MathUtils.clamp(anchorUp, -0.92, 0.92));
-          if (nearDeck) {
-            skimCushionActive = true;
-            const clearance = _proxHit.distance;
-            const liftBias = clearance < 2.6 ? 0.16 : 0.06;
-            desiredPitch = Math.max(desiredPitch, liftBias);
+            // Automatic flat-ground skim cushion: keeps you surfing 2.4m off the road forever!
+            const nearDeck = world.raycast(
+              state.position,
+              state.gravityDir,
+              4.6,
+              _proxHit,
+              ColliderFlags.SOLID,
+            );
+            let desiredPitch = Math.asin(THREE.MathUtils.clamp(anchorUp, -0.92, 0.92));
+            if (nearDeck) {
+              skimCushionActive = true;
+              const clearance = _proxHit.distance;
+              const liftBias = clearance < 2.6 ? 0.16 : 0.06;
+              desiredPitch = Math.max(desiredPitch, liftBias);
+            }
+            this.flightPitch += (desiredPitch - this.flightPitch) * (1 - Math.exp(-6.5 * dt));
           }
-          this.flightPitch += (desiredPitch - this.flightPitch) * (1 - Math.exp(-6.5 * dt));
         }
       }
 
@@ -505,20 +545,25 @@ export class WingsuitMode implements MovementMode {
       );
 
       // Construct 3D velocity in universal GravityFrame!
-      const cosP = Math.cos(this.flightPitch);
-      _noseDir
-        .copy(this.flightForward)
-        .multiplyScalar(cosP)
-        .addScaledVector(_gravUp, Math.sin(this.flightPitch))
-        .normalize();
+      if (this.grappleActive && this.grappleIsLedge && !vaultedOverLedge) {
+        // Direct 3D Batclaw winch pull (allows true 85–90° vertical skyscraper climbs!)
+        state.velocity.copy(_noseDir).multiplyScalar(this.airSpeed);
+      } else if (!vaultedOverLedge || this.gliding) {
+        const cosP = Math.cos(this.flightPitch);
+        _noseDir
+          .copy(this.flightForward)
+          .multiplyScalar(cosP)
+          .addScaledVector(_gravUp, Math.sin(this.flightPitch))
+          .normalize();
 
-      state.velocity.copy(_noseDir).multiplyScalar(this.airSpeed);
-      if (thermalLift > 0) {
-        state.velocity.addScaledVector(_gravUp, 19.0);
-      } else if (!skimCushionActive && !airBrakeHeld) {
-        state.velocity.addScaledVector(_gravUp, -1.35);
-      } else if (skimCushionActive && getVelUp(state, _gravUp) < 1.2) {
-        clampMinVelUp(state, _gravUp, 1.2);
+        state.velocity.copy(_noseDir).multiplyScalar(this.airSpeed);
+        if (thermalLift > 0) {
+          state.velocity.addScaledVector(_gravUp, 19.0);
+        } else if (!skimCushionActive && !airBrakeHeld && !vaultedOverLedge) {
+          state.velocity.addScaledVector(_gravUp, -1.35);
+        } else if (skimCushionActive && getVelUp(state, _gravUp) < 1.2) {
+          clampMinVelUp(state, _gravUp, 1.2);
+        }
       }
 
       if (Math.hypot(this.flightForward.x, this.flightForward.z) > 0.1) {
@@ -549,12 +594,21 @@ export class WingsuitMode implements MovementMode {
     );
     state.position.copy(_capsuleRes.position);
 
-    // If grappling inches above ground in Wingsuit, skim off ground contact instead of collapsing wings!
+    // During an active climb up a building facade toward a Ledge Grapnel, slide cleanly past facade trim!
+    if (this.grappleActive && this.grappleIsLedge && _capsuleRes.wallHit) {
+      const belowLedge = _toAnchor.subVectors(this.grappleAnchor, state.position).dot(_gravUp);
+      if (belowLedge > 0.5) {
+        state.position.addScaledVector(_capsuleRes.wallNormal, 0.16);
+        _capsuleRes.wallHit = false;
+      }
+    }
+
+    // If grappling inches above ground OR vaulting a rooftop ledge in Wingsuit, skim instead of collapsing wings!
     if (_capsuleRes.grounded && this.gliding && this.grappleActive) {
       _capsuleRes.grounded = false;
-      state.position.addScaledVector(_gravUp, 0.35);
-      clampMinVelUp(state, _gravUp, 3.5);
-      this.flightPitch = Math.max(this.flightPitch, 0.08);
+      state.position.addScaledVector(_gravUp, this.grappleIsLedge ? 1.2 : 0.35);
+      clampMinVelUp(state, _gravUp, this.grappleIsLedge ? 12.0 : 3.5);
+      this.flightPitch = Math.max(this.flightPitch, 0.12);
     }
 
     applyWorldBoundsAndContacts(state, _capsuleRes, _gravUp);
@@ -566,6 +620,8 @@ export class WingsuitMode implements MovementMode {
       this.gliding = false;
       this.parachuting = false;
       this.grappleActive = false;
+      this.grappleIsLedge = false;
+      this.ledgeOverdrive = false;
       this.diveCharge = 0;
       state.tetherActive = false;
     }
@@ -615,13 +671,143 @@ export class WingsuitMode implements MovementMode {
     ctx.audio?.playCanopySwoop();
   }
 
+  private startGrapple(ctx: ModeContext): void {
+    const { state, camera } = ctx;
+    this.grappleActive = true;
+    this.grappleIsLedge = this.aimIsLedge;
+    this.ledgeOverdrive = false;
+    this.grappleAnchor.copy(_rayHit.point);
+    this.grappleLedgeNormal.copy(this.aimLedgeNormal);
+    state.tetherActive = true;
+    state.tetherAnchor.copy(this.grappleAnchor);
+    // Golden Arkham tether for Rooftop Ledge Grapnel vs Crimson for JC3 surface reel!
+    state.tetherColor = this.grappleIsLedge ? '#facc15' : '#ef4444';
+    camera.addZoomKick(this.grappleIsLedge ? 0.95 : 0.8);
+    ctx.audio?.playGrappleFire();
+  }
+
+  /**
+   * Batman: Arkham Knight Rooftop Ledge Grapnel Boost!
+   * Pulls toward a virtual apex 3.6m ABOVE the ledge lip so you never smack into the
+   * building parapet, then catapults you UP AND OVER the roofline at 78–96 m/s!
+   * (Hold L2 Air-Brake while cresting if you actually want to perch/land on the roof).
+   */
+  private stepArkhamLedgeGrapnel(
+    dt: number,
+    ctx: ModeContext,
+    airBrakeHeld: boolean,
+  ): boolean {
+    const { state, camera } = ctx;
+
+    _toAnchor.subVectors(this.grappleAnchor, state.position);
+    const heightBelowLedge = _toAnchor.dot(_gravUp);
+    _anchorTang.copy(_toAnchor).addScaledVector(_gravUp, -heightBelowLedge);
+    const horizDist = _anchorTang.length();
+
+    // 2-Stage Batclaw Winch Target:
+    // - Below roofline (`heightBelowLedge > 3.2`): aim 1.6m OUTSIDE the facade & 2.8m above the lip
+    //   so even vertical climbs from the foot of an 82m skyscraper never rub into the wall!
+    // - Near roofline: pull up and inward across the cornice!
+    const outOffset = heightBelowLedge > 3.2 ? 1.6 : -1.4;
+    _virtualApex
+      .copy(this.grappleAnchor)
+      .addScaledVector(_gravUp, 3.2)
+      .addScaledVector(this.grappleLedgeNormal, outOffset);
+
+    const distToLedge = _toAnchor.length();
+    const crestedLedge =
+      (heightBelowLedge <= 2.2 && horizDist <= 3.8) || distToLedge < 3.6;
+
+    if (crestedLedge) {
+      this.grappleActive = false;
+      this.grappleIsLedge = false;
+      state.tetherActive = false;
+
+      // Ensure capsule clears the rooftop parapet cleanly with zero shin-snag!
+      if (heightBelowLedge > -2.3) {
+        state.position.addScaledVector(_gravUp, heightBelowLedge + 2.35);
+      }
+
+      // Compute forward direction OVER the rooftop (strictly inward across the roof!)
+      _overDir.copy(this.flightForward);
+      if (_overDir.dot(this.grappleLedgeNormal) > -0.55) {
+        _overDir
+          .addScaledVector(
+            this.grappleLedgeNormal,
+            -0.75 - _overDir.dot(this.grappleLedgeNormal),
+          )
+          .addScaledVector(_gravUp, -_overDir.dot(_gravUp));
+      }
+      if (_overDir.lengthSq() < 1e-4) {
+        _overDir.copy(this.grappleLedgeNormal).negate();
+      }
+      _overDir.addScaledVector(_gravUp, -_overDir.dot(_gravUp)).normalize();
+
+      if (airBrakeHeld) {
+        // Hold L2 while cresting -> Arkham Rooftop Perch Flare (land neatly on the roof!)
+        this.gliding = false;
+        this.parachuting = false;
+        state.position.addScaledVector(_overDir, 2.4);
+        state.velocity.copy(_overDir).multiplyScalar(8.5).addScaledVector(_gravUp, 2.0);
+        this.ledgeOverdrive = false;
+        ctx.audio?.playGrappleRelease();
+        return true;
+      }
+
+      // DEFAULT: SHOOT CLEANLY UP AND OVER THE LEDGE INTO HIGH-SPEED WINGSUIT SOAR!
+      this.flightForward.copy(_overDir);
+      const targetVaultSpeed = this.ledgeOverdrive ? 96.0 : 78.0;
+      this.airSpeed = Math.max(this.airSpeed, targetVaultSpeed);
+      this.flightPitch = Math.max(
+        0.2,
+        Math.min(0.45, this.ledgeOverdrive ? 0.28 : 0.22),
+      );
+
+      state.burstPending = true;
+      state.burstPos.copy(this.grappleAnchor).addScaledVector(_gravUp, 1.0);
+      state.burstColor = this.ledgeOverdrive ? '#fde047' : '#60a5fa';
+      state.burstScale = this.ledgeOverdrive ? 1.85 : 1.45;
+      state.pushKickPulse = 1.0;
+      camera.addZoomKick(this.ledgeOverdrive ? 1.38 : 1.15);
+      ctx.audio?.playSwingLaunch();
+      ctx.audio?.playWhoosh(this.ledgeOverdrive ? 1.45 : 1.25);
+      this.ledgeOverdrive = false;
+      return true;
+    }
+
+    // Direct 3D Batclaw winch vector toward `_virtualApex` (supports up to 90° vertical climbs!)
+    _noseDir.subVectors(_virtualApex, state.position).normalize();
+    const apexUp = _noseDir.dot(_gravUp);
+    _anchorTang.copy(_noseDir).addScaledVector(_gravUp, -apexUp);
+    const tangLen = _anchorTang.length();
+    if (tangLen > 1e-4) {
+      _anchorTang.divideScalar(tangLen);
+      this.flightForward.lerp(_anchorTang, 1 - Math.exp(-12.0 * dt)).normalize();
+      this.flightForward
+        .addScaledVector(_gravUp, -this.flightForward.dot(_gravUp))
+        .normalize();
+    }
+
+    const reelCap = this.ledgeOverdrive ? 106.0 : 90.0;
+    this.airSpeed = Math.max(
+      this.airSpeed,
+      Math.min(reelCap, this.airSpeed + 145.0 * dt),
+    );
+    this.flightPitch = THREE.MathUtils.clamp(
+      Math.asin(THREE.MathUtils.clamp(apexUp, -0.85, 0.99)),
+      -0.95,
+      1.35,
+    );
+    return false;
+  }
+
   private releaseGrappleSlingshot(ctx: ModeContext): void {
     const { state, camera } = ctx;
     if (this.gliding) {
       if (this.airSpeed < SELF_POWERED_MAX_SPEED + 10) {
         this.airSpeed = Math.min(SELF_POWERED_MAX_SPEED + 10, this.airSpeed + 14);
       }
-      this.flightPitch = Math.max(this.flightPitch, 0.1);
+      this.flightPitch = Math.max(this.flightPitch, 0.12);
       camera.addZoomKick(0.95);
       ctx.audio?.playWhoosh(1.25);
     } else if (this.parachuting) {
@@ -629,6 +815,8 @@ export class WingsuitMode implements MovementMode {
       camera.addZoomKick(0.95);
     }
     this.grappleActive = false;
+    this.grappleIsLedge = false;
+    this.ledgeOverdrive = false;
     state.tetherActive = false;
     ctx.audio?.playGrappleRelease();
   }
@@ -678,50 +866,170 @@ export class WingsuitMode implements MovementMode {
   }
 
   /**
-   * 205m pinpoint raycast + tight 4.5-deg 6-ray forgiveness cone so grappling towers,
-   * arches, and hills at 300+ km/h feels effortless on both thumbsticks and mouse!
+   * 205m pinpoint raycast + 4.5-deg forgiveness cone + sky-above-roofline downward catch rays
+   * + Batman Arkham Rooftop Ledge Lip Snap!
    */
   private findGrappleTarget(ctx: ModeContext): boolean {
-    const { camera, world } = ctx;
+    const { state, camera, world } = ctx;
+    this.aimIsLedge = false;
     _rayOrigin.copy(camera.camera.position);
 
-    if (
+    let found =
       world.raycast(_rayOrigin, _camAimDir, GRAPPLE_RANGE, _rayHit, ColliderFlags.SOLID) &&
-      _rayHit.distance > 3.5
-    ) {
-      return true;
-    }
+      _rayHit.distance > 3.5;
 
-    _camUp.crossVectors(_camRight, _camAimDir);
-    if (_camUp.lengthSq() < 1e-5) return false;
-    _camUp.normalize();
+    if (!found) {
+      _camUp.crossVectors(_camRight, _camAimDir);
+      if (_camUp.lengthSq() > 1e-5) {
+        _camUp.normalize();
+        const coneTan = 0.078; // ~4.5 degrees
+        let bestDist = Infinity;
 
-    const coneTan = 0.078; // ~4.5 degrees
-    let bestDist = Infinity;
-    let found = false;
+        for (let i = 0; i < 6; i++) {
+          const angle = (i * Math.PI) / 3;
+          _coneDir
+            .copy(_camAimDir)
+            .addScaledVector(_camRight, Math.cos(angle) * coneTan)
+            .addScaledVector(_camUp, Math.sin(angle) * coneTan)
+            .normalize();
 
-    for (let i = 0; i < 6; i++) {
-      const angle = (i * Math.PI) / 3;
-      _coneDir
-        .copy(_camAimDir)
-        .addScaledVector(_camRight, Math.cos(angle) * coneTan)
-        .addScaledVector(_camUp, Math.sin(angle) * coneTan)
-        .normalize();
+          if (
+            world.raycast(_rayOrigin, _coneDir, GRAPPLE_RANGE, _coneHit, ColliderFlags.SOLID) &&
+            _coneHit.distance > 4.0 &&
+            _coneHit.distance < bestDist
+          ) {
+            bestDist = _coneHit.distance;
+            _rayHit.distance = _coneHit.distance;
+            _rayHit.point.copy(_coneHit.point);
+            _rayHit.normal.copy(_coneHit.normal);
+            _rayHit.colliderId = _coneHit.colliderId;
+            found = true;
+          }
+        }
 
-      if (
-        world.raycast(_rayOrigin, _coneDir, GRAPPLE_RANGE, _coneHit, ColliderFlags.SOLID) &&
-        _coneHit.distance > 4.0 &&
-        _coneHit.distance < bestDist
-      ) {
-        bestDist = _coneHit.distance;
-        _rayHit.distance = _coneHit.distance;
-        _rayHit.point.copy(_coneHit.point);
-        _rayHit.normal.copy(_coneHit.normal);
-        _rayHit.colliderId = _coneHit.colliderId;
-        found = true;
+        // Sky-Above-Roofline Catch: if aiming slightly into open sky above a skyscraper roof,
+        // fan downward rays (-6 deg, -9.5 deg, -13 deg) to catch the building's upper roofline!
+        if (!found && _camAimDir.dot(_gravUp) > -0.18) {
+          for (const dropTan of [0.105, 0.168, 0.23]) {
+            _coneDir
+              .copy(_camAimDir)
+              .addScaledVector(_camUp, -dropTan)
+              .normalize();
+            if (
+              world.raycast(_rayOrigin, _coneDir, GRAPPLE_RANGE, _coneHit, ColliderFlags.SOLID) &&
+              _coneHit.distance > 5.0
+            ) {
+              // Only accept sky-drop catch on elevated structures (not flat ground y=0!)
+              const hitElev = _coneHit.point.dot(_gravUp);
+              if (hitElev > 4.5) {
+                _rayHit.distance = _coneHit.distance;
+                _rayHit.point.copy(_coneHit.point);
+                _rayHit.normal.copy(_coneHit.normal);
+                _rayHit.colliderId = _coneHit.colliderId;
+                found = true;
+                break;
+              }
+            }
+          }
+        }
       }
     }
-    return found;
+
+    if (!found) return false;
+
+    // --- ARKHAM ROOFTOP / LEDGE LIP SNAP ---
+    const normalDotUp = _rayHit.normal.dot(_gravUp);
+    const hitElev = _rayHit.point.dot(_gravUp);
+    const relElev = hitElev - state.position.dot(_gravUp);
+
+    // Case A: Hit a vertical building wall, bridge face, or obelisk -> snap upward to its rooftop lip!
+    if (Math.abs(normalDotUp) < 0.45) {
+      _wallOut
+        .copy(_rayHit.normal)
+        .addScaledVector(_gravUp, -normalDotUp);
+      if (_wallOut.lengthSq() > 1e-4) {
+        _wallOut.normalize();
+        const aimingUpward = _camAimDir.dot(_gravUp) >= 0.06 || relElev > 6.0;
+        const probeHeights = aimingUpward
+          ? [10, 24, 42, 64, 88]
+          : [6, 14, 22];
+
+        for (let i = 0; i < probeHeights.length; i++) {
+          const h = probeHeights[i];
+          _ledgeProbeOrig
+            .copy(_rayHit.point)
+            .addScaledVector(_wallOut, -0.85)
+            .addScaledVector(_gravUp, h);
+
+          if (
+            world.raycast(
+              _ledgeProbeOrig,
+              state.gravityDir,
+              h + 0.6,
+              _ledgeHit,
+              ColliderFlags.SOLID,
+            ) &&
+            _ledgeHit.normal.dot(_gravUp) > 0.68
+          ) {
+            const roofElev = _ledgeHit.point.dot(_gravUp);
+            if (roofElev > 3.8) {
+              // Verify open headroom above the roof so we never snap under a low ceiling
+              _ledgeProbeOrig.copy(_ledgeHit.point).addScaledVector(_gravUp, 0.3);
+              const blockedAbove = world.raycast(
+                _ledgeProbeOrig,
+                _gravUp,
+                3.2,
+                _headroomHit,
+                ColliderFlags.SOLID,
+              );
+              if (!blockedAbove) {
+                _rayHit.point
+                  .copy(_ledgeHit.point)
+                  .addScaledVector(_wallOut, 0.45);
+                this.aimIsLedge = true;
+                this.aimLedgeNormal.copy(_wallOut);
+                return true;
+              }
+            }
+            break;
+          }
+        }
+      }
+    } else if (normalDotUp > 0.72 && hitElev > 4.5 && relElev > -12.0) {
+      // Case B: Hit the top deck of an elevated rooftop / floating platform / sky-bridge directly!
+      // Snap forward onto the NEAR outer cornice lip facing the player so you never pull into the front wall!
+      _wallOut
+        .subVectors(state.position, _rayHit.point)
+        .addScaledVector(_gravUp, -(state.position.dot(_gravUp) - hitElev));
+      const playerHorizDist = _wallOut.length();
+      if (playerHorizDist > 1e-2) {
+        _wallOut.divideScalar(playerHorizDist);
+        const searchBack = Math.min(playerHorizDist, 48.0);
+        _ledgeProbeOrig
+          .copy(_rayHit.point)
+          .addScaledVector(_wallOut, searchBack)
+          .addScaledVector(_gravUp, -0.6);
+        _coneDir.copy(_wallOut).negate();
+        if (
+          world.raycast(
+            _ledgeProbeOrig,
+            _coneDir,
+            searchBack + 1.0,
+            _ledgeHit,
+            ColliderFlags.SOLID,
+          )
+        ) {
+          _rayHit.point
+            .copy(_ledgeHit.point)
+            .addScaledVector(_gravUp, 0.6)
+            .addScaledVector(_wallOut, 0.45);
+        }
+        this.aimIsLedge = true;
+        this.aimLedgeNormal.copy(_wallOut);
+      }
+    }
+
+    return true;
   }
 
   private syncVisualFlags(state: ModeContext['state'], airBrakeHeld: boolean): void {
@@ -739,7 +1047,11 @@ export class WingsuitMode implements MovementMode {
             : 'SPEED CHUTE';
     } else if (this.gliding) {
       state.subStateLabel = this.grappleActive
-        ? 'GRAPPLE REEL!'
+        ? this.grappleIsLedge
+          ? this.ledgeOverdrive
+            ? 'GRAPNEL BOOST MK IV!'
+            : 'LEDGE GRAPNEL!'
+          : 'GRAPPLE REEL!'
         : airBrakeHeld
           ? 'AIR-BRAKE CARVE'
           : this.airSpeed > SELF_POWERED_MAX_SPEED + 4
