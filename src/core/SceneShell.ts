@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { PlayerState } from '../movement/PlayerState';
 import { ColliderFlags } from '../physics/Collider';
 import {
   CollisionWorld,
@@ -25,7 +26,9 @@ export class SceneShell {
   private readonly playerLocalEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
   private readonly playerBodyMat: THREE.MeshStandardMaterial;
+  private readonly playerBodyMesh: THREE.Mesh;
   private readonly playerVisorMat: THREE.MeshStandardMaterial;
+  private readonly playerVisorMesh: THREE.Mesh;
   private readonly castHandMat: THREE.MeshStandardMaterial;
   private readonly castHandMesh: THREE.Mesh;
   private readonly leftHandMat: THREE.MeshStandardMaterial;
@@ -33,11 +36,34 @@ export class SceneShell {
   private readonly wingsMesh: THREE.Mesh;
   private readonly chuteMesh: THREE.Mesh;
   private readonly kartMesh: THREE.Group;
+  private readonly kartWheelMounts: Array<{
+    pivot: THREE.Group;
+    sideSign: number;
+    frontSign: number;
+  }> = [];
+  private readonly kartSideFlames: {
+    left: THREE.Mesh;
+    right: THREE.Mesh;
+  };
   private readonly kartFlameMat: THREE.MeshBasicMaterial;
   private readonly jetPlumesGroup: THREE.Group;
   private readonly drillMesh: THREE.Mesh;
+  private readonly phaseSwimGroup: THREE.Group;
+  private readonly phaseSwimRing: THREE.Mesh;
   private readonly projectileMesh: THREE.Mesh;
   private readonly projectileMat: THREE.MeshBasicMaterial;
+  private readonly shockwaveOrbPool: Array<{
+    group: THREE.Group;
+    core: THREE.Mesh;
+    ring: THREE.Mesh;
+    coreMat: THREE.MeshBasicMaterial;
+    ringMat: THREE.MeshBasicMaterial;
+  }> = [];
+  private readonly _visUp = new THREE.Vector3(0, 1, 0);
+  private readonly _visX = new THREE.Vector3();
+  private readonly _visY = new THREE.Vector3();
+  private readonly _visZ = new THREE.Vector3();
+  private readonly _visMat = new THREE.Matrix4();
   private readonly gelMeshPool: Array<{
     mesh: THREE.Mesh;
     mat: THREE.MeshBasicMaterial;
@@ -1256,7 +1282,7 @@ export class SceneShell {
     this.world.addGelPatch('speed', new THREE.Vector3(255, 0.05, -110), new THREE.Vector3(0, 1, 0), 5.5);
 
     // =========================================================================
-    // ZONE 10 — YELLOW ZONE: TF2 Rocket-Jump & Impulse Gauntlet (FAR-EAST)
+    // ZONE 10 — YELLOW ZONE: 3-Stack Shockwave Cannonball Range & Wall-Pogo Gauntlet (FAR-EAST)
     // Spans x: +200..+420, z: +10..+92
     // =========================================================================
     this.addZoneBorder(310, 51, 224, 86, '#eab308');
@@ -1273,18 +1299,41 @@ export class SceneShell {
       emissiveIntensity: 1.3,
       roughness: 0.2,
     });
-    // 4 Staggered Vertical Rocket-Climb Towers (14m -> 28m -> 44m -> 60m)
-    addParkourBox(232, 7, 50, 18, 14, 24, yellowMat);
-    addParkourBox(284, 14, 50, 18, 28, 24, yellowMat);
-    addParkourBox(336, 22, 50, 18, 44, 24, yellowMat);
-    addParkourBox(388, 30, 50, 20, 60, 26, yellowMat);
+    // Glowing 3x Shockwave Cannonball Launch Altar aiming West across the entire skyline!
+    addParkourBox(405, 1.0, 26, 16, 2.0, 16, yellowMat);
+    const launchPadRing = new THREE.Mesh(
+      new THREE.TorusGeometry(5.5, 0.28, 8, 28),
+      yellowGlowMat,
+    );
+    launchPadRing.rotation.x = Math.PI / 2;
+    launchPadRing.position.set(405, 2.15, 26);
+    this.scene.add(launchPadRing);
+    // High-altitude Cannonball Sky-Hoops (44m -> 76m -> 102m!) along the Westward launch trajectory!
+    for (const [hx, hy, hz] of [
+      [345, 44, 24],
+      [270, 76, 20],
+      [185, 102, 14],
+    ] as const) {
+      const skyHoop = new THREE.Mesh(
+        new THREE.TorusGeometry(12.5, 0.5, 8, 28),
+        yellowGlowMat,
+      );
+      skyHoop.position.set(hx, hy, hz);
+      skyHoop.rotation.y = Math.PI / 2;
+      this.scene.add(skyHoop);
+    }
+    // 4 Staggered Vertical Blast-Jump Climb Towers (14m -> 28m -> 44m -> 60m)
+    addParkourBox(232, 7, 62, 18, 14, 24, yellowMat);
+    addParkourBox(284, 14, 62, 18, 28, 24, yellowMat);
+    addParkourBox(336, 22, 62, 18, 44, 24, yellowMat);
+    addParkourBox(388, 30, 62, 20, 60, 26, yellowMat);
     for (const [rx, ry] of [
       [258, 22],
       [310, 38],
       [362, 54],
     ] as const) {
       const blastRing = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.36, 8, 24), yellowGlowMat);
-      blastRing.position.set(rx, ry, 50);
+      blastRing.position.set(rx, ry, 62);
       blastRing.rotation.y = Math.PI / 2;
       this.scene.add(blastRing);
     }
@@ -1327,42 +1376,52 @@ export class SceneShell {
     addParkourBox(85, 22, -390, 14, 44, 14, tealMat);
 
     // =========================================================================
-    // ZONE 12 — TERRACOTTA ZONE: 3D Burrow / Drill Dig Dunes & Floating Earth Islands (SOUTH-FAR)
-    // Spans x: -220..+40, z: +390..+610
+    // ZONE 12 — TERRACOTTA ZONE: Solid Surface Phase-Swim Canyon, Obelisks & Sky-Slabs (SOUTH-FAR)
+    // Spans x: -220..+40, z: +390..+610 — 100% solid CollisionWorld geometry usable by ALL 12 modes!
     // =========================================================================
     this.addZoneBorder(-90, 500, 264, 224, '#ea580c');
-    const burrowEarthMat = new THREE.MeshStandardMaterial({
+    const terracottaMat = new THREE.MeshStandardMaterial({
       color: '#9a3412',
       emissive: '#7c2d12',
-      emissiveIntensity: 0.35,
-      roughness: 0.85,
-      transparent: true,
-      opacity: 0.86,
+      emissiveIntensity: 0.32,
+      roughness: 0.55,
+      metalness: 0.18,
     });
-    const addBurrowEarthIsland = (
-      cx: number,
-      cy: number,
-      cz: number,
-      wx: number,
-      hy: number,
-      dz: number,
-    ): void => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(wx, hy, dz), burrowEarthMat);
-      m.position.set(cx, cy, cz);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      this.scene.add(m);
-      this.world.addBurrowVolume(
-        new THREE.Vector3(cx - wx * 0.5, cy - hy * 0.5, cz - dz * 0.5),
-        new THREE.Vector3(cx + wx * 0.5, cy + hy * 0.5, cz + dz * 0.5),
+    const terracottaGlowMat = new THREE.MeshStandardMaterial({
+      color: '#fdba74',
+      emissive: '#ea580c',
+      emissiveIntensity: 1.25,
+      roughness: 0.25,
+    });
+    // Entry Launch Ramps feeding directly into 54m Vertical Wall-Swim Obelisks (90-deg floor->wall wrap!)
+    this.addRampBlock(new THREE.Vector3(-52, 0, 422), 28, 8, 24, '+z', terracottaMat);
+    this.addRampBlock(new THREE.Vector3(-128, 0, 422), 28, 8, 24, '+z', terracottaMat);
+    addParkourBox(-52, 26, 456, 26, 52, 22, terracottaMat);
+    addParkourBox(-128, 28, 456, 26, 56, 22, terracottaMat);
+    // Overhead Sky-Bridge connecting the twin Obelisks (swim up wall -> wrap under ceiling -> breach!)
+    addParkourBox(-90, 53, 456, 50, 3.2, 18, terracottaMat);
+
+    // 3 Solid Floating Phase-Dive Sky-Monoliths (dive into side/top/bottom & Dolphin-Breach between them!)
+    addParkourBox(-90, 38, 518, 34, 22, 28, terracottaMat);
+    addParkourBox(-168, 46, 562, 36, 26, 32, terracottaMat);
+    addParkourBox(-14, 44, 562, 36, 26, 32, terracottaMat);
+
+    // Glowing Terracotta Dolphin-Breach Target Hoops suspended above the Obelisk lips!
+    for (const [bx, by, bz, rotY] of [
+      [-52, 64, 484, 0],
+      [-128, 68, 484, 0],
+      [-90, 58, 548, 0],
+      [-132, 54, 542, Math.PI / 4],
+      [-48, 54, 542, -Math.PI / 4],
+    ] as const) {
+      const hoop = new THREE.Mesh(
+        new THREE.TorusGeometry(9.5, 0.42, 8, 26),
+        terracottaGlowMat,
       );
-    };
-    // Grounded Terracotta Dunes + Suspended Floating Earth Islands to drill straight through in mid-air!
-    addBurrowEarthIsland(-40, 8, 440, 48, 16, 48);
-    addBurrowEarthIsland(-130, 10, 460, 54, 20, 52);
-    addBurrowEarthIsland(-80, 28, 510, 38, 18, 38);   // Floating mid-air Earth Island 1!
-    addBurrowEarthIsland(-165, 36, 555, 42, 20, 42);  // Floating mid-air Earth Island 2!
-    addBurrowEarthIsland(-20, 32, 560, 40, 20, 40);   // Floating mid-air Earth Island 3!
+      hoop.position.set(bx, by, bz);
+      hoop.rotation.y = rotY;
+      this.scene.add(hoop);
+    }
 
     // =========================================================================
     // PLAYER STAND-IN RIG (with cross-mode casting hand accent)
@@ -1375,24 +1434,24 @@ export class SceneShell {
       roughness: 0.3,
       metalness: 0.4,
     });
-    const body = new THREE.Mesh(
+    this.playerBodyMesh = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.42, 0.96, 8, 16),
       this.playerBodyMat,
     );
-    body.castShadow = true;
-    this.playerMesh.add(body);
+    this.playerBodyMesh.castShadow = true;
+    this.playerMesh.add(this.playerBodyMesh);
 
     this.playerVisorMat = new THREE.MeshStandardMaterial({
       color: '#f8fafc',
       emissive: '#67e8f9',
       emissiveIntensity: 0.65,
     });
-    const visor = new THREE.Mesh(
+    this.playerVisorMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.48, 0.18, 0.25),
       this.playerVisorMat,
     );
-    visor.position.set(0, 0.35, -0.34);
-    this.playerMesh.add(visor);
+    this.playerVisorMesh.position.set(0, 0.35, -0.34);
+    this.playerMesh.add(this.playerVisorMesh);
 
     // Right & Left casting hand indicators (flash cross-mode or active web color!)
     this.castHandMat = new THREE.MeshStandardMaterial({
@@ -1535,18 +1594,42 @@ export class SceneShell {
     tailBar.position.set(0, 0.06, 2.24);
     this.kartMesh.add(tailBar);
 
-    // 4 Chunky Tires (oversized rear Batmobile wheels!)
-    for (const [wx, wz, r, w] of [
-      [-1.18, -1.35, 0.42, 0.36],
-      [1.18, -1.35, 0.42, 0.36],
-      [-1.24, 1.38, 0.52, 0.48],
-      [1.24, 1.38, 0.52, 0.48],
+    // 4 Chunky Articulated Tires on Hydraulic Strut Pivots (splay 35-deg in Arkham Battle-Mode!)
+    for (const [wx, wz, r, w, sideSign, frontSign] of [
+      [-1.18, -1.35, 0.42, 0.36, -1, 1],
+      [1.18, -1.35, 0.42, 0.36, 1, 1],
+      [-1.24, 1.38, 0.52, 0.48, -1, -1],
+      [1.24, 1.38, 0.52, 0.48, 1, -1],
     ] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(wx, -0.35 + (r - 0.42) * 0.5, wz);
       const wheel = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 14), carWheelMat);
       wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(wx, -0.35 + (r - 0.42) * 0.5, wz);
-      this.kartMesh.add(wheel);
+      pivot.add(wheel);
+      this.kartMesh.add(pivot);
+      this.kartWheelMounts.push({ pivot, sideSign, frontSign });
     }
+
+    // 90-Degree Lateral Hydraulic Side-Shunt Thruster Plumes (left & right!)
+    const shuntFlameMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+    const leftShuntFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 1.45, 8),
+      shuntFlameMat,
+    );
+    leftShuntFlame.rotation.z = Math.PI / 2;
+    leftShuntFlame.position.set(-1.75, -0.1, 0.1);
+    leftShuntFlame.visible = false;
+    this.kartMesh.add(leftShuntFlame);
+
+    const rightShuntFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 1.45, 8),
+      shuntFlameMat,
+    );
+    rightShuntFlame.rotation.z = -Math.PI / 2;
+    rightShuntFlame.position.set(1.75, -0.1, 0.1);
+    rightShuntFlame.visible = false;
+    this.kartMesh.add(rightShuntFlame);
+    this.kartSideFlames = { left: leftShuntFlame, right: rightShuntFlame };
 
     // Oversized Central Batmobile Afterburner Jet-Turbine + Exhaust Flame!
     const turbine = new THREE.Mesh(
@@ -1582,7 +1665,7 @@ export class SceneShell {
     this.jetPlumesGroup.visible = false;
     this.playerMesh.add(this.jetPlumesGroup);
 
-    // Procedural Terracotta Spinning Nose Drill Cone (Mode 12: Burrow Dig!)
+    // Procedural Terracotta Spinning Nose Drill Cone + Surface-Aligned Phase-Swim Wake!
     this.drillMesh = new THREE.Mesh(
       new THREE.ConeGeometry(0.55, 1.5, 10),
       new THREE.MeshStandardMaterial({
@@ -1598,7 +1681,35 @@ export class SceneShell {
     this.drillMesh.visible = false;
     this.playerMesh.add(this.drillMesh);
 
-    // Glowing Rocket / Impulse Grenade Projectile Mesh (Mode 10)
+    // World-Space Surface-Aligned Molten Phase-Swim Dorsal Fin & Ripple Wake (Mode 12!)
+    this.phaseSwimGroup = new THREE.Group();
+    const swimFinMat = new THREE.MeshStandardMaterial({
+      color: '#fdba74',
+      emissive: '#ea580c',
+      emissiveIntensity: 1.2,
+      roughness: 0.25,
+      metalness: 0.4,
+    });
+    const dorsalFin = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.35, 6), swimFinMat);
+    dorsalFin.position.set(0, 0.42, 0);
+    dorsalFin.scale.set(0.42, 1.0, 1.55);
+    this.phaseSwimGroup.add(dorsalFin);
+
+    this.phaseSwimRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.05, 0.11, 8, 24),
+      new THREE.MeshBasicMaterial({
+        color: '#fb923c',
+        transparent: true,
+        opacity: 0.9,
+      }),
+    );
+    this.phaseSwimRing.rotation.x = Math.PI / 2;
+    this.phaseSwimRing.position.y = 0.06;
+    this.phaseSwimGroup.add(this.phaseSwimRing);
+    this.phaseSwimGroup.visible = false;
+    this.scene.add(this.phaseSwimGroup);
+
+    // Legacy single projectile mesh + 4-Slot Sticky Shockwave Orb Pool (Mode 10!)
     this.projectileMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
     this.projectileMesh = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.42, 1),
@@ -1606,6 +1717,25 @@ export class SceneShell {
     );
     this.projectileMesh.visible = false;
     this.scene.add(this.projectileMesh);
+
+    for (let i = 0; i < 4; i++) {
+      const group = new THREE.Group();
+      const coreMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#fde047',
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+      });
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.44, 1), coreMat);
+      group.add(core);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.09, 8, 24), ringMat);
+      ring.rotation.x = Math.PI / 2;
+      group.add(ring);
+      group.visible = false;
+      this.scene.add(group);
+      this.shockwaveOrbPool.push({ group, core, ring, coreMat, ringMat });
+    }
 
     // 32 Pooled Live Gel Patch Discs (Mode 9: Bounce Gel & Speed Gel!)
     const gelDiscGeo = new THREE.CylinderGeometry(1, 1, 0.14, 18);
@@ -2151,6 +2281,112 @@ export class SceneShell {
     slot.coreMat.color.set(colorHex);
     slot.coreMat.opacity = 0.85;
     slot.group.visible = true;
+  }
+
+  /**
+   * Synchronizes 4-mode overhaul visuals:
+   * - Batmobile 4-ray slope pitch/roll, Battle-Mode wheel splay & 90-deg side-shunt flames
+   * - Surface-aligned Phase-Swim molten dorsal fin & ripple ring on floors, hills & walls
+   * - 4-slot pulsing Sticky Shockwave Mines aligned to surface normals
+   */
+  public syncOverhaulVisuals(
+    state: Readonly<PlayerState>,
+    renderPos: THREE.Vector3,
+  ): void {
+    const hidePilot = state.burrowing || state.kartActive;
+    this.playerBodyMesh.visible = !hidePilot;
+    this.playerVisorMesh.visible = !hidePilot;
+    this.castHandMesh.visible = !hidePilot || state.tetherActive;
+    this.leftHandMesh.visible = !hidePilot || state.leftTetherActive;
+
+    // 1. Arkham Batmobile 3D terrain slope pitch/roll, Battle-Mode wheel splay & side-shunt jets
+    if (state.kartActive) {
+      this.playerMesh.scale.set(1, 1, 1);
+      this.playerLocalEuler.set(
+        state.kartPitch,
+        state.facingYaw,
+        -state.kartRoll - state.visualLean * 0.14,
+        'YXZ',
+      );
+      this.playerLocalQuat.setFromEuler(this.playerLocalEuler);
+      this.playerMesh.quaternion
+        .copy(this.playerGravityQuat)
+        .multiply(this.playerLocalQuat);
+
+      this.kartMesh.position.y = -state.visualCrouch * 0.16;
+
+      for (let i = 0; i < this.kartWheelMounts.length; i++) {
+        const m = this.kartWheelMounts[i];
+        const targetYaw = state.kartBattleMode ? m.sideSign * m.frontSign * 0.58 : 0;
+        m.pivot.rotation.y += (targetYaw - m.pivot.rotation.y) * 0.25;
+      }
+
+      this.kartSideFlames.left.visible = state.kartShuntDir > 0;
+      this.kartSideFlames.right.visible = state.kartShuntDir < 0;
+    } else {
+      this.kartMesh.position.y = 0;
+      this.kartSideFlames.left.visible = false;
+      this.kartSideFlames.right.visible = false;
+    }
+
+    // 2. Universal Surface Phase-Swim Molten Dorsal Fin & Wake Ring (floors, ramps, 82m walls!)
+    if (state.burrowing) {
+      this.drillMesh.visible = false;
+      this.phaseSwimGroup.visible = true;
+      this.phaseSwimGroup.position
+        .copy(renderPos)
+        .addScaledVector(state.swimNormal, -0.18);
+
+      this._visY.copy(state.swimNormal).normalize();
+      this._visZ
+        .copy(state.velocity)
+        .addScaledVector(this._visY, -state.velocity.dot(this._visY));
+      if (this._visZ.lengthSq() > 0.04) {
+        this._visZ.normalize().negate();
+      } else {
+        this._visZ.set(0, 0, -1).addScaledVector(this._visY, -(-this._visY.z));
+        if (this._visZ.lengthSq() < 1e-4) this._visZ.set(1, 0, 0);
+        this._visZ.normalize();
+      }
+      this._visX.crossVectors(this._visY, this._visZ).normalize();
+      this._visZ.crossVectors(this._visX, this._visY).normalize();
+      this._visMat.makeBasis(this._visX, this._visY, this._visZ);
+      this.phaseSwimGroup.quaternion.setFromRotationMatrix(this._visMat);
+
+      const pulse = 0.92 + Math.sin(performance.now() * 0.024) * 0.16;
+      this.phaseSwimRing.scale.setScalar(pulse);
+    } else {
+      this.phaseSwimGroup.visible = false;
+    }
+
+    // 3. 4-Slot Sticky Shockwave Orb Pool (Mode 10 multi-stack mines!)
+    let anyPoolOrbActive = false;
+    const nowMs = performance.now();
+    for (let i = 0; i < this.shockwaveOrbPool.length; i++) {
+      const slot = this.shockwaveOrbPool[i];
+      const src = state.projectiles[i];
+      if (src && src.active) {
+        anyPoolOrbActive = true;
+        slot.group.visible = true;
+        slot.group.position.copy(src.position).addScaledVector(src.normal, 0.14);
+        if (src.normal.y < -0.999) {
+          slot.group.quaternion.setFromAxisAngle(this._visX.set(1, 0, 0), Math.PI);
+        } else {
+          slot.group.quaternion.setFromUnitVectors(this._visUp, src.normal);
+        }
+        slot.core.rotation.y = nowMs * 0.014 + i;
+        slot.coreMat.color.set(src.color);
+        slot.ringMat.color.set(src.color);
+        const ringScale = src.scale * (0.85 + src.pulse * 0.42);
+        slot.ring.scale.setScalar(ringScale);
+        slot.core.scale.setScalar(0.85 + src.pulse * 0.28);
+      } else {
+        slot.group.visible = false;
+      }
+    }
+    if (anyPoolOrbActive) {
+      this.projectileMesh.visible = false;
+    }
   }
 
   public updateDynamicWorld(

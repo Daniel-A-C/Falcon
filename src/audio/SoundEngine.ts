@@ -576,6 +576,63 @@ export class SoundEngine {
     this.noiseBurst(ctx, 1800, 0.22, 0.24, now);
   }
 
+  public playPhaseSwimEnter(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Liquid earthen plunge + warm sub-octave shimmer
+    this.tone(ctx, 'sine', 340, 115, 0.15, 0.22, now);
+    this.tone(ctx, 'triangle', 510, 195, 0.13, 0.14, now + 0.015);
+    this.noiseBurst(ctx, 1200, 0.14, 0.18, now);
+  }
+
+  public playStickyPlant(stackCount = 1): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const clamped = Math.max(1, Math.min(3, stackCount));
+    const notes = [440, 587.33, 880];
+    const freq = notes[clamped - 1];
+    // Magnetic surface latch + escalating harmonic charge ping (1x -> 2x -> 3x!)
+    this.tone(ctx, 'triangle', 165, 82, 0.08, 0.18, now);
+    this.tone(ctx, 'sine', freq * 0.85, freq, 0.14, 0.18, now + 0.02);
+    this.tone(ctx, 'square', freq * 1.5, freq * 1.5, 0.08, 0.06, now + 0.035);
+  }
+
+  public playClusterDetonate(stackCount = 1): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const c = Math.max(1, Math.min(3, stackCount));
+    const gainBoost = 0.85 + c * 0.18;
+    // Massive layered shockwave cannonball blast scaled by 1x / 2x / 3x stack!
+    this.tone(ctx, 'sine', 150 + c * 35, 32, 0.34, Math.min(0.36, 0.24 * gainBoost), now);
+    this.tone(ctx, 'sawtooth', 260 + c * 80, 48, 0.26, Math.min(0.24, 0.15 * gainBoost), now);
+    if (c >= 2) {
+      this.tone(ctx, 'triangle', 520 + c * 140, 1180 + c * 220, 0.2, 0.15, now + 0.015);
+    }
+    this.noiseBurst(ctx, 1800 + c * 550, 0.28 + c * 0.04, Math.min(0.34, 0.22 * gainBoost), now);
+  }
+
+  public playThrusterShunt(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Hydraulic pneumatic lateral slam + short turbine roar
+    this.tone(ctx, 'sawtooth', 195, 520, 0.13, 0.18, now);
+    this.tone(ctx, 'triangle', 120, 58, 0.14, 0.22, now);
+    this.noiseBurst(ctx, 2900, 0.14, 0.22, now);
+  }
+
+  public playCanopySwoop(): void {
+    const ctx = this.readyCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Crisp JC3 canopy bloom + rising air-catch lift swell
+    this.noiseBurst(ctx, 1750, 0.12, 0.22, now);
+    this.tone(ctx, 'sine', 210, 440, 0.2, 0.16, now + 0.01);
+  }
+
   public dispose(): void {
     window.removeEventListener('pointerdown', this.unlock);
     window.removeEventListener('keydown', this.unlock);

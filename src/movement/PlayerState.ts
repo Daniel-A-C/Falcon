@@ -1,5 +1,15 @@
 import * as THREE from 'three';
 
+export interface ProjectileVisualSlot {
+  active: boolean;
+  readonly position: THREE.Vector3;
+  readonly normal: THREE.Vector3;
+  color: string;
+  scale: number;
+  pulse: number;
+  stuck: boolean;
+}
+
 /**
  * Persistent player physics state shared across ALL 12 movement modes.
  * Switching modes preserves 100% of velocity AND any active global gravity shift.
@@ -80,14 +90,31 @@ export class PlayerState {
   public gravityAimActive = false;
   public readonly gravityAimDir = new THREE.Vector3(0, -1, 0);
 
-  // Modes 8-12 procedural visual hooks (Kart, Projectile, Jet-Boost, Burrow Drill)
+  // Modes 8-12 procedural visual hooks (Batmobile, Multi-Orb Shockwave, Jet-Boost, Phase-Swim)
   public kartActive = false;
   public kartDriftTier = 0; // 0..3
+  public kartPitch = 0;
+  public kartRoll = 0;
+  public kartBattleMode = false;
+  public kartShuntDir = 0; // -1 left, 0 none, +1 right
   public jetThrusting = false;
   public burrowing = false;
+  public readonly swimNormal = new THREE.Vector3(0, 1, 0);
   public projectileActive = false;
   public readonly projectilePos = new THREE.Vector3();
   public projectileColor = '#eab308';
+  public readonly projectiles: readonly ProjectileVisualSlot[] = Array.from(
+    { length: 4 },
+    () => ({
+      active: false,
+      position: new THREE.Vector3(),
+      normal: new THREE.Vector3(0, 1, 0),
+      color: '#eab308',
+      scale: 1,
+      pulse: 0,
+      stuck: false,
+    }),
+  );
 
   constructor(spawn: THREE.Vector3) {
     this.reset(spawn);
@@ -141,10 +168,24 @@ export class PlayerState {
     this.gravityAimDir.set(0, -1, 0);
     this.kartActive = false;
     this.kartDriftTier = 0;
+    this.kartPitch = 0;
+    this.kartRoll = 0;
+    this.kartBattleMode = false;
+    this.kartShuntDir = 0;
     this.jetThrusting = false;
     this.burrowing = false;
+    this.swimNormal.set(0, 1, 0);
     this.projectileActive = false;
     this.projectilePos.set(0, 0, 0);
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      p.active = false;
+      p.position.set(0, 0, 0);
+      p.normal.set(0, 1, 0);
+      p.scale = 1;
+      p.pulse = 0;
+      p.stuck = false;
+    }
     this.tetherAnchor.set(0, 0, 0);
     this.leftTetherActive = false;
     this.leftTetherAnchor.set(0, 0, 0);

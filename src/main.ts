@@ -28,7 +28,7 @@ const SPAWN_POS = new THREE.Vector3(0, 1.2, 6);
 const playerState = new PlayerState(SPAWN_POS);
 const modes = createDefaultModes();
 
-const controller = new MovementController(playerState, modes, 'summon-kart', {
+const controller = new MovementController(playerState, modes, 'web-swing', {
   onModeChanged(next) {
     shell.setPlayerTheme(next.color, next.accentColor);
     modeSelectorHud.triggerColorBurst(next);
@@ -74,6 +74,10 @@ const engine = new Engine(
 
       // Pause camera orbit while Mode Selector is open so Right Stick aims the bank cleanly
       if (!controller.isSelectorOpen()) {
+        const camBank =
+          playerState.wingsOpen || playerState.kartActive
+            ? THREE.MathUtils.clamp(playerState.visualLean * 0.55, -1, 1)
+            : 0;
         momentumCam.update(
           realDt,
           input,
@@ -81,7 +85,7 @@ const engine = new Engine(
             position: playerState.position,
             velocity: playerState.velocity,
             facingYaw: playerState.facingYaw,
-            bankFactor: 0,
+            bankFactor: camBank,
             gravityDir: playerState.gravityDir,
             gravityScale: playerState.gravityScale,
           },
@@ -146,6 +150,7 @@ const engine = new Engine(
         playerState.projectilePos,
         playerState.projectileColor,
       );
+      shell.syncOverhaulVisuals(playerState, renderPos);
       shell.render();
     },
 
